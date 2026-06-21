@@ -131,6 +131,9 @@ weights:
   refinement_cluster_scale: 0.35
   engineering_cluster_scale: 0.55
   retrieval_signal_scale: 1.0
+  aux_cluster_scale: 0.4
+  aux_engineering_scale: 0.45
+  aux_retrieval_scale: 1.0
   semantic_lexical: 0.22
   semantic_embedding: 0.33
   semantic_section: 0.45
@@ -138,6 +141,9 @@ weights:
   semantic_skill_weight: 0.28
   semantic_history_weight: 0.34
   semantic_summary_weight: 0.16
+  stage_b_cross_encoder_scale: 0.95
+  stage_b_prototype_scale: 0.8
+  stage_b_pairwise_scale: 0.8
   stage_b_stage_a: 0.52
   stage_b_semantic: 0.22
   stage_b_refinement: 0.1

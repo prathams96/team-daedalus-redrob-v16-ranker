@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from src.text_utils import clamp
-from src.types import ScoredCandidate
+from src.types import RoleSpec, ScoredCandidate
 
 
 def _maybe_import_sklearn():
@@ -27,7 +27,8 @@ class PairwiseRerankerResult:
 class PairwisePreferenceReranker:
     """Learn JD-specific pairwise shortlist preferences from pseudo-labeled candidate pairs."""
 
-    def __init__(self) -> None:
+    def __init__(self, spec: RoleSpec) -> None:
+        self.spec = spec
         logistic_regression, pipeline_cls, standard_scaler = _maybe_import_sklearn()
         self.logistic_regression = logistic_regression
         self.pipeline_cls = pipeline_cls
@@ -81,8 +82,8 @@ class PairwisePreferenceReranker:
         for normalized_score, candidate in zip(normalized_scores, candidates):
             blended = clamp(
                 0.65 * normalized_score
-                + 0.20 * candidate.prototype_reranker_score
-                + 0.15 * candidate.cross_encoder_score,
+                + 0.20 * self._prototype_component(candidate)
+                + 0.15 * self._cross_component(candidate),
                 0.0,
                 1.0,
             )
@@ -109,14 +110,18 @@ class PairwisePreferenceReranker:
         scores: list[float] = []
         for candidate in candidates:
             normalized_stage_a = (candidate.stage_a_score - stage_a_min) / stage_a_span
+            retrieval_component = self._retrieval_component(candidate)
+            cluster_component = self._cluster_component(candidate)
+            engineering_component = self._engineering_component(candidate)
             teacher = (
-                0.32 * normalized_stage_a
+                0.28 * normalized_stage_a
                 + 0.18 * candidate.semantic_score
-                + 0.16 * candidate.cross_encoder_score
-                + 0.12 * candidate.prototype_reranker_score
+                + 0.14 * self._cross_component(candidate)
+                + 0.12 * self._prototype_component(candidate)
                 + 0.08 * candidate.shortlist_refinement_score
-                + 0.09 * candidate.features.production_retrieval_score
-                + 0.05 * candidate.features.recruiter_domain_score
+                + 0.10 * retrieval_component
+                + 0.06 * cluster_component
+                + 0.04 * engineering_component
             )
             scores.append(clamp(teacher, 0.0, 1.0))
         return scores
@@ -141,11 +146,16 @@ class PairwisePreferenceReranker:
 
         for idx, (candidate, teacher_score) in enumerate(zip(candidates, teacher_scores)):
             features = candidate.features
+            support_signal = max(
+                self._retrieval_component(candidate),
+                self._cluster_component(candidate),
+                self._engineering_component(candidate),
+            )
             if (
                 teacher_score >= positive_cutoff
-                and features.production_retrieval_score >= 0.30
+                and support_signal >= 0.28
                 and features.risk_penalty <= 0.20
-                and max(candidate.prototype_reranker_score, candidate.cross_encoder_score) >= 0.28
+                and max(self._prototype_component(candidate), self._cross_component(candidate)) >= 0.28
             ):
                 positive_indices.append(idx)
                 continue
@@ -153,8 +163,8 @@ class PairwisePreferenceReranker:
             if (
                 teacher_score <= negative_cutoff
                 or features.non_technical_penalty >= 0.18
-                or (features.risk_penalty >= 0.25 and features.production_retrieval_score < 0.30)
-                or (features.generic_ranking_penalty >= 0.16 and features.production_retrieval_score < 0.25)
+                or (features.risk_penalty >= 0.25 and support_signal < 0.30)
+                or (features.generic_ranking_penalty >= 0.16 and self._retrieval_component(candidate) < 0.25)
             ):
                 negative_indices.append(idx)
 
@@ -197,6 +207,9 @@ class PairwisePreferenceReranker:
             features.title_match,
             features.adjacent_title_match,
             features.title_specificity_score,
+            features.required_cluster_coverage_score,
+            features.required_cluster_depth_score,
+            features.generic_engineering_score,
             features.retrieval_strength,
             features.production_retrieval_score,
             features.recruiter_domain_score,
@@ -212,8 +225,9 @@ class PairwisePreferenceReranker:
             features.skill_inflation_penalty,
             features.generic_ranking_penalty,
             features.production_retrieval_score * max(features.title_specificity_score, 0.1),
-            candidate.cross_encoder_score * max(candidate.prototype_reranker_score, 0.1),
+            self._cross_component(candidate) * max(self._prototype_component(candidate), 0.1),
             candidate.semantic_score * max(features.production_retrieval_score, 0.1),
+            features.required_cluster_depth_score * max(features.generic_engineering_score, 0.1),
         ]
 
     def _anchor_scores(
@@ -248,3 +262,31 @@ class PairwisePreferenceReranker:
         maximum = max(values)
         span = max(maximum - minimum, 1e-9)
         return [clamp((value - minimum) / span, 0.0, 1.0) for value in values]
+
+    def _retrieval_component(self, candidate: ScoredCandidate) -> float:
+        scale = float(self.spec.weights.get("aux_retrieval_scale", 1.0))
+        score = (
+            0.70 * candidate.features.production_retrieval_score
+            + 0.30 * candidate.features.recruiter_domain_score
+        )
+        return clamp(scale * score, 0.0, 1.0)
+
+    def _cluster_component(self, candidate: ScoredCandidate) -> float:
+        scale = float(self.spec.weights.get("aux_cluster_scale", 1.0))
+        score = (
+            0.55 * candidate.features.required_cluster_coverage_score
+            + 0.45 * candidate.features.required_cluster_depth_score
+        )
+        return clamp(scale * score, 0.0, 1.0)
+
+    def _engineering_component(self, candidate: ScoredCandidate) -> float:
+        scale = float(self.spec.weights.get("aux_engineering_scale", 1.0))
+        return clamp(scale * candidate.features.generic_engineering_score, 0.0, 1.0)
+
+    def _prototype_component(self, candidate: ScoredCandidate) -> float:
+        scale = float(self.spec.weights.get("stage_b_prototype_scale", 1.0))
+        return clamp(scale * candidate.prototype_reranker_score, 0.0, 1.0)
+
+    def _cross_component(self, candidate: ScoredCandidate) -> float:
+        scale = float(self.spec.weights.get("stage_b_cross_encoder_scale", 1.0))
+        return clamp(scale * candidate.cross_encoder_score, 0.0, 1.0)

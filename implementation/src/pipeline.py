@@ -131,6 +131,7 @@ def rerank_shortlist(
     top_cross_candidates = prelim_sorted[: min(cross_encoder_top_k, len(prelim_sorted))]
     cross_scores = reranker.cross_encoder_scores(jd_text, top_cross_candidates)
     cross_score_by_id = {candidate.candidate_id: score for candidate, score in zip(top_cross_candidates, cross_scores)}
+    cross_scale = float(weights.get("stage_b_cross_encoder_scale", 1.0))
 
     for candidate in prelim_sorted:
         normalized_stage_a = clamp((candidate.stage_a_score - stage_a_min) / stage_a_span, 0.0, 1.0)
@@ -139,25 +140,27 @@ def rerank_shortlist(
             weights["stage_b_stage_a"] * normalized_stage_a
             + weights["stage_b_semantic"] * candidate.semantic_score
             + weights["stage_b_refinement"] * candidate.shortlist_refinement_score
-            + weights.get("stage_b_cross_encoder", 0.0) * candidate.cross_encoder_score
+            + weights.get("stage_b_cross_encoder", 0.0) * cross_scale * candidate.cross_encoder_score
         )
 
-    prototype_reranker = PrototypeLatentReranker()
+    prototype_reranker = PrototypeLatentReranker(spec)
     prototype_result = prototype_reranker.score(prelim_sorted)
+    prototype_scale = float(weights.get("stage_b_prototype_scale", 1.0))
     for candidate, prototype_score in zip(prelim_sorted, prototype_result.scores):
         candidate.prototype_reranker_score = prototype_score
         candidate.final_score = (
             candidate.final_score
-            + weights.get("stage_b_prototype_reranker", 0.0) * candidate.prototype_reranker_score
+            + weights.get("stage_b_prototype_reranker", 0.0) * prototype_scale * candidate.prototype_reranker_score
         )
 
-    pairwise_reranker = PairwisePreferenceReranker()
+    pairwise_reranker = PairwisePreferenceReranker(spec)
     pairwise_result = pairwise_reranker.score(prelim_sorted)
+    pairwise_scale = float(weights.get("stage_b_pairwise_scale", 1.0))
     for candidate, pairwise_score in zip(prelim_sorted, pairwise_result.scores):
         candidate.pairwise_reranker_score = pairwise_score
         candidate.final_score = (
             candidate.final_score
-            + weights.get("stage_b_pairwise_reranker", 0.0) * candidate.pairwise_reranker_score
+            + weights.get("stage_b_pairwise_reranker", 0.0) * pairwise_scale * candidate.pairwise_reranker_score
         )
     return sorted(prelim_sorted, key=lambda row: (-round(row.final_score, 8), row.candidate_id))
 

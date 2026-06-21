@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from src.text_utils import clamp
-from src.types import ScoredCandidate
+from src.types import RoleSpec, ScoredCandidate
 
 
 def _maybe_import_sklearn():
@@ -28,7 +28,8 @@ class PrototypeRerankerResult:
 class PrototypeLatentReranker:
     """Build JD-specific shortlist prototypes from pseudo-positive and pseudo-negative candidates."""
 
-    def __init__(self) -> None:
+    def __init__(self, spec: RoleSpec) -> None:
+        self.spec = spec
         vectorizer_cls, svd_cls, neighbors_cls, normalize_fn = _maybe_import_sklearn()
         self.vectorizer_cls = vectorizer_cls
         self.svd_cls = svd_cls
@@ -82,9 +83,13 @@ class PrototypeLatentReranker:
 
         scores: list[float] = []
         for idx, candidate in enumerate(candidates):
+            retrieval_component = self._retrieval_component(candidate)
+            cluster_component = self._cluster_component(candidate)
+            engineering_component = self._engineering_component(candidate)
             feature_alignment = clamp(
-                0.40 * candidate.features.production_retrieval_score
-                + 0.20 * candidate.features.recruiter_domain_score
+                0.28 * retrieval_component
+                + 0.22 * cluster_component
+                + 0.15 * engineering_component
                 + 0.15 * candidate.features.title_specificity_score
                 + 0.15 * candidate.cross_encoder_score
                 + 0.10 * candidate.semantic_score,
@@ -126,13 +131,17 @@ class PrototypeLatentReranker:
         scores: list[float] = []
         for candidate in candidates:
             normalized_stage_a = (candidate.stage_a_score - stage_a_min) / stage_a_span
+            retrieval_component = self._retrieval_component(candidate)
+            cluster_component = self._cluster_component(candidate)
+            engineering_component = self._engineering_component(candidate)
             teacher = (
-                0.34 * normalized_stage_a
-                + 0.22 * candidate.semantic_score
+                0.30 * normalized_stage_a
+                + 0.20 * candidate.semantic_score
                 + 0.16 * candidate.cross_encoder_score
-                + 0.10 * candidate.shortlist_refinement_score
-                + 0.12 * candidate.features.production_retrieval_score
-                + 0.06 * candidate.features.recruiter_domain_score
+                + 0.08 * candidate.shortlist_refinement_score
+                + 0.12 * retrieval_component
+                + 0.08 * cluster_component
+                + 0.06 * engineering_component
             )
             scores.append(clamp(teacher, 0.0, 1.0))
         return scores
@@ -147,9 +156,14 @@ class PrototypeLatentReranker:
         negative_indices: list[int] = []
         for idx, (candidate, teacher_score) in enumerate(zip(candidates, teacher_scores)):
             features = candidate.features
+            support_signal = max(
+                self._retrieval_component(candidate),
+                self._cluster_component(candidate),
+                self._engineering_component(candidate),
+            )
             if (
                 teacher_score >= positive_cutoff
-                and features.production_retrieval_score >= 0.35
+                and support_signal >= 0.30
                 and features.risk_penalty <= 0.20
                 and max(candidate.semantic_score, candidate.cross_encoder_score) >= 0.28
             ):
@@ -159,8 +173,8 @@ class PrototypeLatentReranker:
             if (
                 teacher_score <= negative_cutoff
                 or features.non_technical_penalty >= 0.18
-                or (features.risk_penalty >= 0.25 and features.production_retrieval_score < 0.30)
-                or (features.generic_ranking_penalty >= 0.16 and features.production_retrieval_score < 0.30)
+                or (features.risk_penalty >= 0.25 and support_signal < 0.30)
+                or (features.generic_ranking_penalty >= 0.16 and self._retrieval_component(candidate) < 0.30)
             ):
                 negative_indices.append(idx)
 
@@ -191,3 +205,23 @@ class PrototypeLatentReranker:
         maximum = max(values)
         span = max(maximum - minimum, 1e-9)
         return [clamp((value - minimum) / span, 0.0, 1.0) for value in values]
+
+    def _retrieval_component(self, candidate: ScoredCandidate) -> float:
+        scale = float(self.spec.weights.get("aux_retrieval_scale", 1.0))
+        score = (
+            0.70 * candidate.features.production_retrieval_score
+            + 0.30 * candidate.features.recruiter_domain_score
+        )
+        return clamp(scale * score, 0.0, 1.0)
+
+    def _cluster_component(self, candidate: ScoredCandidate) -> float:
+        scale = float(self.spec.weights.get("aux_cluster_scale", 1.0))
+        score = (
+            0.55 * candidate.features.required_cluster_coverage_score
+            + 0.45 * candidate.features.required_cluster_depth_score
+        )
+        return clamp(scale * score, 0.0, 1.0)
+
+    def _engineering_component(self, candidate: ScoredCandidate) -> float:
+        scale = float(self.spec.weights.get("aux_engineering_scale", 1.0))
+        return clamp(scale * candidate.features.generic_engineering_score, 0.0, 1.0)
