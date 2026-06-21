@@ -17,6 +17,7 @@ DEFAULT_WEIGHTS = {
     "stage_b_refinement": 0.10,
     "stage_b_cross_encoder": 0.06,
     "stage_b_prototype_reranker": 0.04,
+    "stage_b_pairwise_reranker": 0.08,
 }
 
 

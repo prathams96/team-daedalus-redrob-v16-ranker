@@ -84,6 +84,7 @@ class PipelineTests(unittest.TestCase):
             semantic_score=0.55,
             cross_encoder_score=0.55,
             prototype_reranker_score=0.55,
+            pairwise_reranker_score=0.55,
             shortlist_refinement_score=compute_shortlist_refinement_score(features),
             behavior_multiplier=features.behavior_multiplier,
             risk_penalty=features.risk_penalty,
