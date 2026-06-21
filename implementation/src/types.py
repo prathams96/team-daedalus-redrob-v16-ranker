@@ -69,6 +69,9 @@ class FeatureVector:
     adjacent_title_match: float
     negative_title_penalty: float
     title_specificity_score: float
+    required_cluster_coverage_score: float
+    required_cluster_depth_score: float
+    generic_engineering_score: float
     retrieval_strength: float
     production_retrieval_score: float
     recruiter_domain_score: float

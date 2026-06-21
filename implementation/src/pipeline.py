@@ -119,7 +119,7 @@ def rerank_shortlist(
 
     for candidate, semantic_score in zip(candidates, semantic_scores):
         candidate.semantic_score = semantic_score
-        candidate.shortlist_refinement_score = compute_shortlist_refinement_score(candidate.features)
+        candidate.shortlist_refinement_score = compute_shortlist_refinement_score(candidate.features, spec)
         normalized_stage_a = clamp((candidate.stage_a_score - stage_a_min) / stage_a_span, 0.0, 1.0)
         candidate.final_score = (
             weights["stage_b_stage_a"] * normalized_stage_a

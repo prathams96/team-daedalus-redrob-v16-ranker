@@ -126,6 +126,11 @@ weights:
   systems_depth: 0.25
   career_quality: 0.2
   availability: 0.15
+  hard_fit_cluster_scale: 0.35
+  systems_cluster_scale: 0.35
+  refinement_cluster_scale: 0.35
+  engineering_cluster_scale: 0.55
+  retrieval_signal_scale: 1.0
   stage_b_stage_a: 0.52
   stage_b_semantic: 0.22
   stage_b_refinement: 0.1

@@ -120,6 +120,54 @@ def _count_norm_hits(values: Iterable[str], phrases: list[str]) -> int:
     return count_phrase_hits(joined, phrases)
 
 
+def _cluster_score(title_text: str, skills_text: str, history_text: str, combined_text: str, phrases: list[str]) -> float:
+    if not phrases:
+        return 0.0
+    title_hits = count_phrase_hits(title_text, phrases)
+    skill_hits = count_phrase_hits(skills_text, phrases)
+    history_hits = count_phrase_hits(history_text, phrases)
+    combined_hits = count_phrase_hits(combined_text, phrases)
+    return clamp(
+        (
+            0.40 * min(history_hits, 3)
+            + 0.28 * min(skill_hits, 3)
+            + 0.18 * min(title_hits, 2)
+            + 0.14 * min(combined_hits, 4)
+        ) / 2.4,
+        0.0,
+        1.0,
+    )
+
+
+def _generic_title_specificity_score(title_text: str, target_titles: list[str], adjacent_titles: list[str]) -> float:
+    if contains_any(title_text, target_titles):
+        return 1.0
+    if contains_any(title_text, adjacent_titles):
+        return 0.55
+
+    title_tokens = set(title_text.split())
+    best_target_overlap = 0.0
+    best_adjacent_overlap = 0.0
+    for target in target_titles:
+        target_tokens = set(target.split())
+        if target_tokens:
+            best_target_overlap = max(best_target_overlap, len(title_tokens & target_tokens) / len(target_tokens))
+    for adjacent in adjacent_titles:
+        adjacent_tokens = set(adjacent.split())
+        if adjacent_tokens:
+            best_adjacent_overlap = max(best_adjacent_overlap, len(title_tokens & adjacent_tokens) / len(adjacent_tokens))
+
+    if best_target_overlap >= 0.66:
+        return 0.85
+    if best_adjacent_overlap >= 0.66:
+        return 0.45
+    if best_target_overlap >= 0.34:
+        return 0.60
+    if best_adjacent_overlap >= 0.34:
+        return 0.30
+    return 0.0
+
+
 def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, reference_date: dt.date) -> FeatureVector:
     title_text = candidate.current_title_norm
     skills_text = " ".join(candidate.skills_norm)
@@ -138,6 +186,27 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
     adjacent_title_match = 1.0 if contains_any(title_text, adjacent_titles) else 0.0
     negative_title_penalty = 0.35 if contains_any(title_text, negative_titles) else 0.0
 
+    cluster_scores = {
+        cluster_name: _cluster_score(title_text, skills_text, history_text, combined_text, phrases)
+        for cluster_name, phrases in spec.required_skill_clusters.items()
+    }
+    required_cluster_coverage_score = clamp(
+        sum(1 for score in cluster_scores.values() if score >= 0.15) / max(len(cluster_scores), 1),
+        0.0,
+        1.0,
+    )
+    required_cluster_depth_score = clamp(
+        sum(cluster_scores.values()) / max(len(cluster_scores), 1),
+        0.0,
+        1.0,
+    )
+    top_cluster_scores = sorted(cluster_scores.values(), reverse=True)
+    top_cluster_strength = clamp(sum(top_cluster_scores[:2]) / max(min(2, len(top_cluster_scores)), 1), 0.0, 1.0)
+    generic_cluster_scale = float(spec.weights.get("hard_fit_cluster_scale", 1.0))
+    systems_cluster_scale = float(spec.weights.get("systems_cluster_scale", generic_cluster_scale))
+    generic_engineering_scale = float(spec.weights.get("engineering_cluster_scale", 1.0))
+    retrieval_scale = float(spec.weights.get("retrieval_signal_scale", 1.0))
+
     retrieval_hits = count_phrase_hits(combined_text, retrieval_terms)
     llm_hits = count_phrase_hits(combined_text, spec.adjacent_skill_clusters.get("llm_adjacent", []))
     infra_hits = count_phrase_hits(combined_text, infra_terms)
@@ -152,7 +221,9 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
     generic_ranking_hits = count_phrase_hits(history_text, GENERIC_RANKING_TERMS)
 
     retrieval_strength = clamp(
-        (0.45 * min(history_hits, 4) + 0.35 * min(skill_hits, 4) + 0.20 * min(title_retrieval_hits, 2) + 0.15 * min(data_platform_hits, 3)) / 3.0,
+        0.70 * cluster_scores.get("retrieval", 0.0)
+        + 0.20 * top_cluster_strength
+        + 0.10 * clamp(min(data_platform_hits, 3) / 3.0, 0.0, 1.0),
         0.0,
         1.0,
     )
@@ -163,17 +234,15 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
     )
     recruiter_domain_score = clamp((0.8 * min(recruiter_domain_hits, 4) + 0.2 * min(title_retrieval_hits, 2)) / 2.6, 0.0, 1.0)
     llm_strength = clamp(llm_hits / 5.0, 0.0, 1.0)
-    search_infra_strength = clamp(infra_hits / 4.0, 0.0, 1.0)
-    evaluation_strength = clamp(eval_hits / 3.0, 0.0, 1.0)
-    title_specificity_score = 0.0
+    search_infra_strength = clamp(0.75 * cluster_scores.get("infra", 0.0) + 0.25 * clamp(infra_hits / 4.0, 0.0, 1.0), 0.0, 1.0)
+    evaluation_strength = clamp(0.75 * cluster_scores.get("evaluation", 0.0) + 0.25 * clamp(eval_hits / 3.0, 0.0, 1.0), 0.0, 1.0)
+    title_specificity_score = _generic_title_specificity_score(title_text, target_titles, adjacent_titles)
     if contains_any(title_text, DIRECT_RETRIEVAL_TITLE_HINTS):
-        title_specificity_score = 1.0
+        title_specificity_score = max(title_specificity_score, 1.0)
     elif contains_any(title_text, SECONDARY_RETRIEVAL_TITLE_HINTS):
-        title_specificity_score = 0.8
+        title_specificity_score = max(title_specificity_score, 0.8)
     elif contains_any(title_text, ["data scientist", "senior data scientist"]):
-        title_specificity_score = 0.55
-    elif adjacent_title_match:
-        title_specificity_score = 0.40
+        title_specificity_score = max(title_specificity_score, 0.55)
     if contains_any(title_text, RESEARCH_TITLE_HINTS) and not contains_any(title_text, DIRECT_RETRIEVAL_TITLE_HINTS):
         title_specificity_score = max(0.0, title_specificity_score - 0.15)
 
@@ -199,6 +268,15 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
     if candidate.years_of_experience and candidate.years_of_experience > spec.seniority_range[1] + 0.5:
         years_fit = clamp(years_fit - 0.08, 0.0, 1.0)
     python_or_backend = 1.0 if contains_any(combined_text, ["python", "backend", "microservices", "api", "production"]) else 0.0
+    engineering_cluster_score = cluster_scores.get("engineering", 0.0)
+    generic_engineering_score = clamp(
+        0.45 * python_or_backend
+        + 0.25 * engineering_cluster_score
+        + 0.15 * cluster_scores.get("platform", 0.0)
+        + 0.15 * cluster_scores.get("serving", 0.0),
+        0.0,
+        1.0,
+    )
 
     technical_history_count = sum(
         1
@@ -300,11 +378,13 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
         0.20 * title_match
         + 0.08 * adjacent_title_match
         + 0.18 * title_specificity_score
-        + 0.18 * years_fit
-        + 0.18 * retrieval_strength
+        + 0.16 * years_fit
+        + 0.08 * required_cluster_coverage_score * generic_cluster_scale
+        + 0.08 * top_cluster_strength * generic_cluster_scale
+        + 0.14 * retrieval_strength * retrieval_scale
         + 0.06 * production_retrieval_score
         + 0.04 * recruiter_domain_score
-        + 0.08 * python_or_backend
+        + 0.06 * generic_engineering_score * generic_engineering_scale
         + 0.10 * product_background_score
         - negative_title_penalty
         - consulting_penalty
@@ -312,12 +392,14 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
     hard_fit_score = clamp(hard_fit_score, 0.0, 1.0)
 
     systems_depth_score = clamp(
-        0.25 * retrieval_strength
-        + 0.25 * production_retrieval_score
-        + 0.15 * recruiter_domain_score
-        + 0.25 * search_infra_strength
-        + 0.20 * evaluation_strength
-        + 0.10 * python_or_backend
+        0.12 * required_cluster_depth_score * systems_cluster_scale
+        + 0.14 * top_cluster_strength * systems_cluster_scale
+        + 0.12 * generic_engineering_score * generic_engineering_scale
+        + 0.14 * retrieval_strength * retrieval_scale
+        + 0.16 * production_retrieval_score
+        + 0.08 * recruiter_domain_score
+        + 0.16 * search_infra_strength
+        + 0.14 * evaluation_strength
         + 0.10 * title_specificity_score,
         0.0,
         1.0,
@@ -329,6 +411,10 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
         positives.append("clear retrieval/search/recommendation evidence")
     elif llm_strength >= 0.65:
         positives.append("strong LLM-adjacent experience")
+    if required_cluster_coverage_score >= 0.65:
+        positives.append("multiple required JD skill clusters show up in experience")
+    if generic_engineering_score >= 0.60:
+        positives.append("production engineering signals align well with the role")
     if production_retrieval_score >= 0.55:
         positives.append("career history shows shipped ranking/search ownership")
     if recruiter_domain_score >= 0.35:
@@ -370,6 +456,8 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
         concerns.append("retrieval fit seems driven more by listed skills than by shipped career evidence")
     if generic_ranking_penalty >= 0.06:
         concerns.append("ranking experience looks more generic than recruiter-search specific")
+    if required_cluster_coverage_score < 0.35:
+        concerns.append("coverage across the JD's required skill clusters looks thin")
 
     total_risk_penalty = clamp(
         non_technical_penalty + consulting_penalty + consistency_penalty + skill_inflation_penalty + generic_ranking_penalty,
@@ -398,6 +486,9 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
         adjacent_title_match=adjacent_title_match,
         negative_title_penalty=negative_title_penalty,
         title_specificity_score=title_specificity_score,
+        required_cluster_coverage_score=required_cluster_coverage_score,
+        required_cluster_depth_score=required_cluster_depth_score,
+        generic_engineering_score=generic_engineering_score,
         retrieval_strength=retrieval_strength,
         production_retrieval_score=production_retrieval_score,
         recruiter_domain_score=recruiter_domain_score,
@@ -425,9 +516,13 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
             "llm_strength": round(llm_strength, 4),
             "search_infra_strength": round(search_infra_strength, 4),
             "evaluation_strength": round(evaluation_strength, 4),
+            "required_cluster_coverage_score": round(required_cluster_coverage_score, 4),
+            "required_cluster_depth_score": round(required_cluster_depth_score, 4),
+            "generic_engineering_score": round(generic_engineering_score, 4),
             "title_specificity_score": round(title_specificity_score, 4),
             "skill_inflation_penalty": round(skill_inflation_penalty, 4),
             "generic_ranking_penalty": round(generic_ranking_penalty, 4),
+            "cluster_scores": {key: round(float(value), 4) for key, value in cluster_scores.items()},
             "skills": candidate.skills[:12],
             "concerns": concerns[:],
             "positives": positives[:],

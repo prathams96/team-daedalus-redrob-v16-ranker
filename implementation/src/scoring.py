@@ -16,12 +16,18 @@ def compute_stage_a_score(features: FeatureVector, spec: RoleSpec) -> float:
     return clamp(multiplied - features.risk_penalty, 0.0, 1.5)
 
 
-def compute_shortlist_refinement_score(features: FeatureVector) -> float:
+def compute_shortlist_refinement_score(features: FeatureVector, spec: RoleSpec | None = None) -> float:
+    generic_cluster_scale = 1.0 if spec is None else float(spec.weights.get("refinement_cluster_scale", 1.0))
+    generic_engineering_scale = 1.0 if spec is None else float(spec.weights.get("engineering_cluster_scale", 1.0))
+    retrieval_scale = 1.0 if spec is None else float(spec.weights.get("retrieval_signal_scale", 1.0))
     score = 0.0
-    score += 0.18 * features.retrieval_strength
+    score += 0.08 * features.required_cluster_coverage_score * generic_cluster_scale
+    score += 0.08 * features.required_cluster_depth_score * generic_cluster_scale
+    score += 0.06 * features.generic_engineering_score * generic_engineering_scale
+    score += 0.18 * features.retrieval_strength * retrieval_scale
     score += 0.18 * features.production_retrieval_score
-    score += 0.12 * features.recruiter_domain_score
-    score += 0.15 * features.search_infra_strength
+    score += 0.08 * features.recruiter_domain_score
+    score += 0.14 * features.search_infra_strength
     score += 0.10 * features.evaluation_strength
     score += 0.16 * features.title_specificity_score
     score += 0.10 * features.product_background_score
@@ -40,6 +46,10 @@ def compute_shortlist_refinement_score(features: FeatureVector) -> float:
         score += 0.05
     if features.recruiter_domain_score >= 0.45:
         score += 0.05
+    if features.required_cluster_coverage_score >= 0.75 and features.required_cluster_depth_score >= 0.45:
+        score += 0.05
+    if features.generic_engineering_score >= 0.65:
+        score += 0.04
     if features.retrieval_strength > features.llm_strength:
         score += 0.08
     elif features.llm_strength > 0.7 and features.retrieval_strength < 0.3:
