@@ -47,6 +47,40 @@ SECONDARY_RETRIEVAL_TITLE_HINTS = [
     "applied scientist",
     "applied ml engineer",
 ]
+PRODUCTION_RETRIEVAL_TERMS = [
+    "ranking pipeline",
+    "search product",
+    "recommendation system",
+    "recommendations-heavy",
+    "dense retrieval",
+    "learning-to-rank",
+    "xgboost",
+    "a/b test",
+    "a/b testing",
+    "ndcg",
+    "mrr",
+    "recruiter engagement",
+    "offline evaluation",
+    "online evaluation",
+    "index versioning",
+    "embedding versioning",
+    "rollback",
+    "live engagement",
+    "vector search",
+    "semantic search",
+]
+WEAK_RETRIEVAL_TERMS = [
+    "customer support chatbot",
+    "ticketing system",
+    "bleu",
+    "rouge",
+    "knowledge base",
+    "internal feedback analytics dashboard",
+    "small datasets",
+    "platform team handled deployment",
+    "client demos",
+    "prompt chains",
+]
 
 
 def _flatten_clusters(clusters: dict[str, list[str]]) -> list[str]:
@@ -87,9 +121,16 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
     skill_hits = count_phrase_hits(skills_text, retrieval_terms)
     history_hits = count_phrase_hits(history_text, retrieval_terms)
     title_retrieval_hits = count_phrase_hits(title_text, retrieval_terms)
+    production_history_hits = count_phrase_hits(history_text, PRODUCTION_RETRIEVAL_TERMS)
+    weak_history_hits = count_phrase_hits(history_text, WEAK_RETRIEVAL_TERMS)
 
     retrieval_strength = clamp(
         (0.45 * min(history_hits, 4) + 0.35 * min(skill_hits, 4) + 0.20 * min(title_retrieval_hits, 2) + 0.15 * min(data_platform_hits, 3)) / 3.0,
+        0.0,
+        1.0,
+    )
+    production_retrieval_score = clamp(
+        (0.65 * min(production_history_hits, 5) + 0.20 * min(eval_hits, 3) + 0.15 * min(infra_hits, 4)) / 3.8,
         0.0,
         1.0,
     )
@@ -209,6 +250,13 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
         consistency_penalty += 0.14
     if contains_any(title_text, RESEARCH_TITLE_HINTS) and retrieval_strength < 0.65:
         consistency_penalty += 0.08
+    skill_inflation_penalty = 0.0
+    if retrieval_strength >= 0.75 and production_retrieval_score < 0.35:
+        skill_inflation_penalty += 0.10
+    if weak_history_hits >= 2 and production_retrieval_score < 0.45:
+        skill_inflation_penalty += 0.10
+    if skill_hits >= 4 and history_hits <= 1:
+        skill_inflation_penalty += 0.08
 
     cv_heavy = count_phrase_hits(combined_text, spec.risk_rules.get("cv_terms", []))
     retrieval_without_ir = retrieval_hits == 0 and cv_heavy >= 2
@@ -221,6 +269,7 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
         + 0.18 * title_specificity_score
         + 0.18 * years_fit
         + 0.18 * retrieval_strength
+        + 0.06 * production_retrieval_score
         + 0.08 * python_or_backend
         + 0.10 * product_background_score
         - negative_title_penalty
@@ -229,7 +278,8 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
     hard_fit_score = clamp(hard_fit_score, 0.0, 1.0)
 
     systems_depth_score = clamp(
-        0.35 * retrieval_strength
+        0.25 * retrieval_strength
+        + 0.25 * production_retrieval_score
         + 0.25 * search_infra_strength
         + 0.20 * evaluation_strength
         + 0.10 * python_or_backend
@@ -244,6 +294,8 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
         positives.append("clear retrieval/search/recommendation evidence")
     elif llm_strength >= 0.65:
         positives.append("strong LLM-adjacent experience")
+    if production_retrieval_score >= 0.55:
+        positives.append("career history shows shipped ranking/search ownership")
     if search_infra_strength >= 0.50:
         positives.append("search/vector infrastructure exposure")
     if evaluation_strength >= 0.34:
@@ -277,8 +329,10 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
         concerns.append("years of experience sit below the preferred seniority band")
     if contains_any(title_text, RESEARCH_TITLE_HINTS) and retrieval_strength < 0.65:
         concerns.append("profile leans more research-heavy than shipping-heavy")
+    if skill_inflation_penalty >= 0.10:
+        concerns.append("retrieval fit seems driven more by listed skills than by shipped career evidence")
 
-    total_risk_penalty = clamp(non_technical_penalty + consulting_penalty + consistency_penalty, 0.0, 0.60)
+    total_risk_penalty = clamp(non_technical_penalty + consulting_penalty + consistency_penalty + skill_inflation_penalty, 0.0, 0.60)
 
     semantic_hint_text = join_nonempty(
         [
@@ -302,6 +356,7 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
         negative_title_penalty=negative_title_penalty,
         title_specificity_score=title_specificity_score,
         retrieval_strength=retrieval_strength,
+        production_retrieval_score=production_retrieval_score,
         llm_strength=llm_strength,
         search_infra_strength=search_infra_strength,
         evaluation_strength=evaluation_strength,
@@ -309,6 +364,7 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
         consulting_penalty=consulting_penalty,
         non_technical_penalty=non_technical_penalty,
         consistency_penalty=consistency_penalty,
+        skill_inflation_penalty=skill_inflation_penalty,
         semantic_hint_text=semantic_hint_text,
         positives=positives,
         concerns=concerns,
@@ -319,10 +375,12 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
             "years_of_experience": candidate.years_of_experience,
             "availability_score": round(availability_score, 4),
             "retrieval_strength": round(retrieval_strength, 4),
+            "production_retrieval_score": round(production_retrieval_score, 4),
             "llm_strength": round(llm_strength, 4),
             "search_infra_strength": round(search_infra_strength, 4),
             "evaluation_strength": round(evaluation_strength, 4),
             "title_specificity_score": round(title_specificity_score, 4),
+            "skill_inflation_penalty": round(skill_inflation_penalty, 4),
             "skills": candidate.skills[:12],
             "concerns": concerns[:],
             "positives": positives[:],
