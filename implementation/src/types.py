@@ -68,6 +68,7 @@ class FeatureVector:
     title_match: float
     adjacent_title_match: float
     negative_title_penalty: float
+    title_specificity_score: float
     retrieval_strength: float
     llm_strength: float
     search_infra_strength: float
