@@ -45,3 +45,16 @@ preferred_industries:
   - food delivery
   - streaming
 seniority_range: [5.0, 9.0]
+weights:
+  hard_fit_cluster_scale: 0.65
+  systems_cluster_scale: 0.65
+  refinement_cluster_scale: 0.65
+  engineering_cluster_scale: 0.8
+  retrieval_signal_scale: 1.0
+  semantic_lexical: 0.2
+  semantic_embedding: 0.32
+  semantic_section: 0.48
+  semantic_title_weight: 0.2
+  semantic_skill_weight: 0.3
+  semantic_history_weight: 0.34
+  semantic_summary_weight: 0.16

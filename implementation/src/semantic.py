@@ -39,6 +39,7 @@ class HybridSemanticReranker:
         self.jd_text = ""
         self.must_have_text = _build_must_have_text(spec)
         self.cluster_texts = _build_cluster_texts(spec)
+        self.cluster_keys = list(self.cluster_texts.keys())
         self.target_title_text = " ".join(spec.target_titles)
         self.adjacent_title_text = " ".join(spec.adjacent_titles)
         self.vectorizer = None
@@ -82,13 +83,16 @@ class HybridSemanticReranker:
         lexical_scores = self._lexical_scores(jd_text, candidates)
         embedding_scores = self._embedding_scores(jd_text, candidates)
         section_scores = self._section_scores(jd_text, candidates)
+        lexical_weight = float(self.spec.weights.get("semantic_lexical", 0.22))
+        embedding_weight = float(self.spec.weights.get("semantic_embedding", 0.33))
+        section_weight = float(self.spec.weights.get("semantic_section", 0.45))
         scores: list[float] = []
         for idx, candidate in enumerate(candidates):
             conflict_penalty = self._disqualifier_conflict_penalty(candidate)
             score = (
-                0.22 * lexical_scores[idx]
-                + 0.33 * embedding_scores[idx]
-                + 0.45 * section_scores[idx]
+                lexical_weight * lexical_scores[idx]
+                + embedding_weight * embedding_scores[idx]
+                + section_weight * section_scores[idx]
                 - conflict_penalty
             )
             scores.append(clamp(score, 0.0, 1.0))
@@ -145,10 +149,7 @@ class HybridSemanticReranker:
             self.must_have_text,
             self.target_title_text,
             self.adjacent_title_text,
-            self.cluster_texts.get("retrieval", ""),
-            self.cluster_texts.get("infra", ""),
-            self.cluster_texts.get("evaluation", ""),
-        ]
+        ] + [self.cluster_texts[key] for key in self.cluster_keys]
         candidate_sections = []
         for candidate in candidates:
             candidate_sections.extend(self._candidate_section_texts(candidate))
@@ -161,23 +162,31 @@ class HybridSemanticReranker:
         must_emb = query_embeddings[1]
         target_title_emb = query_embeddings[2]
         adjacent_title_emb = query_embeddings[3]
-        retrieval_emb = query_embeddings[4]
-        infra_emb = query_embeddings[5]
-        eval_emb = query_embeddings[6]
+        cluster_embeddings = query_embeddings[4:]
+        title_weight = float(self.spec.weights.get("semantic_title_weight", 0.22))
+        skill_weight = float(self.spec.weights.get("semantic_skill_weight", 0.26))
+        history_weight = float(self.spec.weights.get("semantic_history_weight", 0.34))
+        summary_weight = float(self.spec.weights.get("semantic_summary_weight", 0.18))
 
         scores: list[float] = []
         for idx in range(len(candidates)):
             start = idx * 6
             title_emb, skills_emb, summary_emb, history_emb, recent_emb, profile_emb = section_embeddings[start : start + 6]
             title_score = max(float(title_emb @ target_title_emb), 0.75 * float(title_emb @ adjacent_title_emb))
-            skill_score = 0.55 * float(skills_emb @ retrieval_emb) + 0.25 * float(skills_emb @ infra_emb) + 0.20 * float(skills_emb @ eval_emb)
-            history_score = 0.45 * float(history_emb @ jd_emb) + 0.25 * float(history_emb @ must_emb) + 0.30 * float(recent_emb @ retrieval_emb)
+            cluster_skill_score = self._aggregate_cluster_similarity(skills_emb, cluster_embeddings)
+            cluster_history_score = self._aggregate_cluster_similarity(recent_emb, cluster_embeddings)
+            skill_score = 0.70 * cluster_skill_score + 0.30 * float(skills_emb @ must_emb)
+            history_score = (
+                0.40 * float(history_emb @ jd_emb)
+                + 0.25 * float(history_emb @ must_emb)
+                + 0.35 * cluster_history_score
+            )
             summary_score = 0.60 * float(summary_emb @ jd_emb) + 0.40 * float(profile_emb @ must_emb)
             score = (
-                0.22 * clamp(title_score, 0.0, 1.0)
-                + 0.26 * clamp(skill_score, 0.0, 1.0)
-                + 0.34 * clamp(history_score, 0.0, 1.0)
-                + 0.18 * clamp(summary_score, 0.0, 1.0)
+                title_weight * clamp(title_score, 0.0, 1.0)
+                + skill_weight * clamp(skill_score, 0.0, 1.0)
+                + history_weight * clamp(history_score, 0.0, 1.0)
+                + summary_weight * clamp(summary_score, 0.0, 1.0)
             )
             scores.append(clamp(score, 0.0, 1.0))
         return scores
@@ -248,33 +257,53 @@ class HybridSemanticReranker:
         jd_tokens = tokenize(jd_text)
         must_tokens = tokenize(self.must_have_text)
         target_title_tokens = tokenize(self.target_title_text)
-        retrieval_tokens = tokenize(self.cluster_texts.get("retrieval", ""))
-        infra_tokens = tokenize(self.cluster_texts.get("infra", ""))
-        eval_tokens = tokenize(self.cluster_texts.get("evaluation", ""))
+        cluster_tokens = [tokenize(self.cluster_texts.get(key, "")) for key in self.cluster_keys]
+        title_weight = float(self.spec.weights.get("semantic_title_weight", 0.22))
+        skill_weight = float(self.spec.weights.get("semantic_skill_weight", 0.26))
+        history_weight = float(self.spec.weights.get("semantic_history_weight", 0.34))
+        summary_weight = float(self.spec.weights.get("semantic_summary_weight", 0.18))
 
         scores: list[float] = []
         for candidate in candidates:
             title_text, skills_text, summary_text, history_text, recent_roles_text, profile_text = self._candidate_section_texts(candidate)
             title_score = 0.7 * overlap_ratio(target_title_tokens, tokenize(title_text)) + 0.3 * overlap_ratio(jd_tokens, tokenize(title_text))
-            skill_score = (
-                0.5 * overlap_ratio(retrieval_tokens, tokenize(skills_text))
-                + 0.25 * overlap_ratio(infra_tokens, tokenize(skills_text))
-                + 0.25 * overlap_ratio(eval_tokens, tokenize(skills_text))
-            )
+            cluster_skill_score = self._aggregate_cluster_token_overlap(tokenize(skills_text), cluster_tokens)
+            cluster_history_score = self._aggregate_cluster_token_overlap(tokenize(recent_roles_text), cluster_tokens)
+            skill_score = 0.70 * cluster_skill_score + 0.30 * overlap_ratio(must_tokens, tokenize(skills_text))
             history_score = (
-                0.5 * overlap_ratio(jd_tokens, tokenize(history_text))
+                0.40 * overlap_ratio(jd_tokens, tokenize(history_text))
                 + 0.25 * overlap_ratio(must_tokens, tokenize(history_text))
-                + 0.25 * overlap_ratio(retrieval_tokens, tokenize(recent_roles_text))
+                + 0.35 * cluster_history_score
             )
             summary_score = 0.6 * overlap_ratio(jd_tokens, tokenize(summary_text)) + 0.4 * overlap_ratio(must_tokens, tokenize(profile_text))
             score = (
-                0.22 * clamp(title_score, 0.0, 1.0)
-                + 0.26 * clamp(skill_score, 0.0, 1.0)
-                + 0.34 * clamp(history_score, 0.0, 1.0)
-                + 0.18 * clamp(summary_score, 0.0, 1.0)
+                title_weight * clamp(title_score, 0.0, 1.0)
+                + skill_weight * clamp(skill_score, 0.0, 1.0)
+                + history_weight * clamp(history_score, 0.0, 1.0)
+                + summary_weight * clamp(summary_score, 0.0, 1.0)
             )
             scores.append(clamp(score, 0.0, 1.0))
         return scores
+
+    def _aggregate_cluster_similarity(self, section_embedding, cluster_embeddings) -> float:
+        if len(cluster_embeddings) == 0:
+            return 0.0
+        similarities = [float(section_embedding @ cluster_embedding) for cluster_embedding in cluster_embeddings]
+        if not similarities:
+            return 0.0
+        similarities = sorted(similarities, reverse=True)
+        top_k = similarities[: min(2, len(similarities))]
+        return clamp(0.65 * (sum(top_k) / len(top_k)) + 0.35 * (sum(similarities) / len(similarities)), 0.0, 1.0)
+
+    def _aggregate_cluster_token_overlap(self, section_tokens: list[str], cluster_tokens: list[list[str]]) -> float:
+        if not cluster_tokens:
+            return 0.0
+        overlaps = [overlap_ratio(tokens, section_tokens) for tokens in cluster_tokens if tokens]
+        if not overlaps:
+            return 0.0
+        overlaps = sorted(overlaps, reverse=True)
+        top_k = overlaps[: min(2, len(overlaps))]
+        return clamp(0.65 * (sum(top_k) / len(top_k)) + 0.35 * (sum(overlaps) / len(overlaps)), 0.0, 1.0)
 
     def _normalize_cross_encoder_scores(self, raw_scores: list[float], candidates: list[ScoredCandidate]) -> list[float]:
         if not raw_scores:

@@ -48,6 +48,18 @@ weights:
   systems_depth: 0.28
   career_quality: 0.19
   availability: 0.15
+  hard_fit_cluster_scale: 1.0
+  systems_cluster_scale: 1.0
+  refinement_cluster_scale: 1.0
+  engineering_cluster_scale: 1.0
+  retrieval_signal_scale: 0.55
+  semantic_lexical: 0.18
+  semantic_embedding: 0.28
+  semantic_section: 0.54
+  semantic_title_weight: 0.24
+  semantic_skill_weight: 0.26
+  semantic_history_weight: 0.36
+  semantic_summary_weight: 0.14
   stage_b_stage_a: 0.5
   stage_b_semantic: 0.24
   stage_b_refinement: 0.08
