@@ -12,9 +12,10 @@ DEFAULT_WEIGHTS = {
     "systems_depth": 0.25,
     "career_quality": 0.20,
     "availability": 0.15,
-    "stage_b_stage_a": 0.70,
-    "stage_b_semantic": 0.20,
+    "stage_b_stage_a": 0.58,
+    "stage_b_semantic": 0.26,
     "stage_b_refinement": 0.10,
+    "stage_b_cross_encoder": 0.06,
 }
 
 

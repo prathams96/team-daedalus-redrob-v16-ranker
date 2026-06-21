@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import os
 from typing import Iterable
 
@@ -43,6 +44,7 @@ class HybridSemanticReranker:
         self.vectorizer = None
         self.cosine_similarity = None
         self.embedding_model = None
+        self.cross_encoder_model = None
         self._load_backends()
 
     def _load_backends(self) -> None:
@@ -62,6 +64,18 @@ class HybridSemanticReranker:
             self.embedding_model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2", **model_kwargs)
         except Exception:
             self.embedding_model = None
+
+        try:
+            from sentence_transformers import CrossEncoder  # type: ignore
+
+            model_kwargs = {}
+            if self.model_cache_dir:
+                os.makedirs(self.model_cache_dir, exist_ok=True)
+                model_kwargs["cache_dir"] = self.model_cache_dir
+            model_kwargs["local_files_only"] = True
+            self.cross_encoder_model = CrossEncoder("cross-encoder/ms-marco-MiniLM-L-6-v2", **model_kwargs)
+        except Exception:
+            self.cross_encoder_model = None
 
     def score(self, jd_text: str, candidates: list[ScoredCandidate]) -> list[float]:
         self.jd_text = jd_text
@@ -168,6 +182,15 @@ class HybridSemanticReranker:
             scores.append(clamp(score, 0.0, 1.0))
         return scores
 
+    def cross_encoder_scores(self, jd_text: str, candidates: list[ScoredCandidate]) -> list[float]:
+        if not candidates:
+            return []
+        if self.cross_encoder_model is None:
+            return [candidate.semantic_score for candidate in candidates]
+        pairs = [(jd_text, self._candidate_pair_text(candidate)) for candidate in candidates]
+        raw_scores = self.cross_encoder_model.predict(pairs, batch_size=16, show_progress_bar=False)
+        return self._normalize_cross_encoder_scores(list(raw_scores), candidates)
+
     def _candidate_section_texts(self, candidate: ScoredCandidate) -> list[str]:
         normalized = candidate.normalized_candidate
         title_text = " ".join(
@@ -196,6 +219,20 @@ class HybridSemanticReranker:
             recent_roles_text,
             profile_text,
         ]
+
+    def _candidate_pair_text(self, candidate: ScoredCandidate) -> str:
+        normalized = candidate.normalized_candidate
+        sections = self._candidate_section_texts(candidate)
+        history_blurb = " ".join(entry.description[:350] for entry in normalized.career_history[:2])
+        return "\n".join(
+            [
+                f"Title: {sections[0]}",
+                f"Skills: {sections[1]}",
+                f"Summary: {sections[2][:500]}",
+                f"Recent roles: {sections[4][:400]}",
+                f"Career evidence: {history_blurb[:900]}",
+            ]
+        )
 
     def _fallback_embedding_scores(self, jd_text: str, candidates: list[ScoredCandidate]) -> list[float]:
         jd_tokens = tokenize(jd_text)
@@ -238,6 +275,20 @@ class HybridSemanticReranker:
             )
             scores.append(clamp(score, 0.0, 1.0))
         return scores
+
+    def _normalize_cross_encoder_scores(self, raw_scores: list[float], candidates: list[ScoredCandidate]) -> list[float]:
+        if not raw_scores:
+            return []
+        minimum = min(raw_scores)
+        maximum = max(raw_scores)
+        span = maximum - minimum
+        if span < 1e-9:
+            return [candidate.semantic_score for candidate in candidates]
+        normalized = [(score - minimum) / span for score in raw_scores]
+        blended: list[float] = []
+        for score, candidate in zip(normalized, candidates):
+            blended.append(clamp(0.55 * score + 0.45 * candidate.semantic_score, 0.0, 1.0))
+        return blended
 
     def _disqualifier_conflict_penalty(self, candidate: ScoredCandidate) -> float:
         title = normalize_text(candidate.normalized_candidate.current_title)

@@ -82,6 +82,7 @@ class PipelineTests(unittest.TestCase):
             features=features,
             stage_a_score=compute_stage_a_score(features, self.spec),
             semantic_score=0.55,
+            cross_encoder_score=0.55,
             shortlist_refinement_score=compute_shortlist_refinement_score(features),
             behavior_multiplier=features.behavior_multiplier,
             risk_penalty=features.risk_penalty,

@@ -25,6 +25,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--out", required=True, help="Path to output CSV")
     parser.add_argument("--config", default="", help="Optional YAML or JSON override config")
     parser.add_argument("--shortlist-k", type=int, default=1000, help="Shortlist size for Stage B reranking")
+    parser.add_argument("--cross-encoder-top-k", type=int, default=100, help="Top-N shortlist slice for final cross-encoder reranking")
     parser.add_argument("--debug-topk", default="", help="Optional path to write shortlist debug JSON")
     parser.add_argument("--model-cache-dir", default="", help="Optional local model cache directory")
     parser.add_argument(
@@ -49,6 +50,7 @@ def main() -> None:
         jd_text=Path(args.jd).read_text(encoding="utf-8"),
         spec=spec,
         model_cache_dir=args.model_cache_dir or None,
+        cross_encoder_top_k=args.cross_encoder_top_k,
     )
     write_submission(args.out, reranked[:100])
     errors = validate_submission_csv(args.validator, args.out)
@@ -76,6 +78,7 @@ def shortlist_candidates(candidates_path: str, spec: RoleSpec, shortlist_k: int)
                 features=features,
                 stage_a_score=stage_a_score,
                 semantic_score=0.0,
+                cross_encoder_score=0.0,
                 shortlist_refinement_score=0.0,
                 behavior_multiplier=features.behavior_multiplier,
                 risk_penalty=features.risk_penalty,
@@ -91,24 +94,50 @@ def shortlist_candidates(candidates_path: str, spec: RoleSpec, shortlist_k: int)
     return [item[2] for item in sorted(heap, key=lambda row: (-row[0], row[1]))]
 
 
-def rerank_shortlist(candidates: list[ScoredCandidate], jd_text: str, spec: RoleSpec, model_cache_dir: str | None) -> list[ScoredCandidate]:
+def rerank_shortlist(
+    candidates: list[ScoredCandidate],
+    jd_text: str,
+    spec: RoleSpec,
+    model_cache_dir: str | None,
+    cross_encoder_top_k: int,
+) -> list[ScoredCandidate]:
     reranker = HybridSemanticReranker(spec, model_cache_dir=model_cache_dir)
     semantic_scores = reranker.score(jd_text, candidates)
     stage_a_values = [candidate.stage_a_score for candidate in candidates]
     stage_a_min = min(stage_a_values) if stage_a_values else 0.0
     stage_a_max = max(stage_a_values) if stage_a_values else 1.0
     stage_a_span = max(stage_a_max - stage_a_min, 1e-9)
+    weights = spec.weights
+    prelim_weight_sum = max(
+        weights["stage_b_stage_a"] + weights["stage_b_semantic"] + weights["stage_b_refinement"],
+        1e-9,
+    )
 
     for candidate, semantic_score in zip(candidates, semantic_scores):
         candidate.semantic_score = semantic_score
         candidate.shortlist_refinement_score = compute_shortlist_refinement_score(candidate.features)
         normalized_stage_a = clamp((candidate.stage_a_score - stage_a_min) / stage_a_span, 0.0, 1.0)
         candidate.final_score = (
-            spec.weights["stage_b_stage_a"] * normalized_stage_a
-            + spec.weights["stage_b_semantic"] * candidate.semantic_score
-            + spec.weights["stage_b_refinement"] * candidate.shortlist_refinement_score
+            weights["stage_b_stage_a"] * normalized_stage_a
+            + weights["stage_b_semantic"] * candidate.semantic_score
+            + weights["stage_b_refinement"] * candidate.shortlist_refinement_score
+        ) / prelim_weight_sum
+
+    prelim_sorted = sorted(candidates, key=lambda row: (-round(row.final_score, 8), row.candidate_id))
+    top_cross_candidates = prelim_sorted[: min(cross_encoder_top_k, len(prelim_sorted))]
+    cross_scores = reranker.cross_encoder_scores(jd_text, top_cross_candidates)
+    cross_score_by_id = {candidate.candidate_id: score for candidate, score in zip(top_cross_candidates, cross_scores)}
+
+    for candidate in prelim_sorted:
+        normalized_stage_a = clamp((candidate.stage_a_score - stage_a_min) / stage_a_span, 0.0, 1.0)
+        candidate.cross_encoder_score = cross_score_by_id.get(candidate.candidate_id, candidate.semantic_score)
+        candidate.final_score = (
+            weights["stage_b_stage_a"] * normalized_stage_a
+            + weights["stage_b_semantic"] * candidate.semantic_score
+            + weights["stage_b_refinement"] * candidate.shortlist_refinement_score
+            + weights.get("stage_b_cross_encoder", 0.0) * candidate.cross_encoder_score
         )
-    return sorted(candidates, key=lambda row: (-round(row.final_score, 8), row.candidate_id))
+    return sorted(prelim_sorted, key=lambda row: (-round(row.final_score, 8), row.candidate_id))
 
 
 def dump_debug_topk(path: str, candidates: list[ScoredCandidate]) -> None:
@@ -118,10 +147,11 @@ def dump_debug_topk(path: str, candidates: list[ScoredCandidate]) -> None:
             {
                 "rank": rank,
                 "candidate_id": candidate.candidate_id,
-                "stage_a_score": round(candidate.stage_a_score, 6),
-                "semantic_score": round(candidate.semantic_score, 6),
-                "shortlist_refinement_score": round(candidate.shortlist_refinement_score, 6),
-                "final_score": round(candidate.final_score, 6),
+                "stage_a_score": round(float(candidate.stage_a_score), 6),
+                "semantic_score": round(float(candidate.semantic_score), 6),
+                "cross_encoder_score": round(float(candidate.cross_encoder_score), 6),
+                "shortlist_refinement_score": round(float(candidate.shortlist_refinement_score), 6),
+                "final_score": round(float(candidate.final_score), 6),
                 "positives": candidate.features.positives,
                 "concerns": candidate.features.concerns,
                 "evidence": candidate.features.evidence,
