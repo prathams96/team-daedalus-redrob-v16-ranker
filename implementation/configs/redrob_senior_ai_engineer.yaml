@@ -1,0 +1,131 @@
+role_family: ai_ml_search
+target_titles:
+  - ai engineer
+  - ml engineer
+  - machine learning engineer
+  - search engineer
+  - recommendation systems engineer
+  - relevance engineer
+  - nlp engineer
+  - applied scientist
+  - data scientist
+adjacent_titles:
+  - backend engineer
+  - software engineer
+  - senior software engineer (ml)
+  - data engineer
+  - mlops engineer
+  - research engineer
+negative_titles:
+  - marketing manager
+  - sales executive
+  - operations manager
+  - customer support
+  - hr manager
+  - content writer
+  - graphic designer
+  - accountant
+  - civil engineer
+  - mechanical engineer
+  - project manager
+required_skill_clusters:
+  retrieval:
+    - retrieval
+    - ranking
+    - recommendation systems
+    - recommender
+    - semantic search
+    - vector search
+    - embeddings
+    - information retrieval
+    - relevance
+  infra:
+    - pinecone
+    - weaviate
+    - qdrant
+    - milvus
+    - faiss
+    - elasticsearch
+    - opensearch
+    - bm25
+    - pgvector
+  evaluation:
+    - ndcg
+    - mrr
+    - map
+    - offline benchmark
+    - a/b testing
+    - evaluation
+    - ranking systems
+  engineering:
+    - python
+    - backend
+    - deployed
+    - shipped
+    - production
+adjacent_skill_clusters:
+  llm_adjacent:
+    - llm
+    - rag
+    - fine tuning
+    - lora
+    - qlora
+    - hugging face
+  data_platform:
+    - spark
+    - airflow
+    - kafka
+    - data pipelines
+    - feature engineering
+preferred_industries:
+  - software
+  - saas
+  - fintech
+  - e-commerce
+  - ai/ml
+  - healthtech ai
+  - food delivery
+discouraged_backgrounds:
+  - it services
+  - consulting
+  - computer vision
+  - speech
+  - robotics
+seniority_range: [5.0, 9.0]
+location_policy:
+  preferred_cities:
+    - pune
+    - noida
+    - hyderabad
+    - mumbai
+    - delhi
+  preferred_country: india
+  relocation_allowed: true
+  hybrid_preferred: true
+behavioral_policy:
+  base_multiplier: 1.0
+  min_multiplier: 0.82
+  max_multiplier: 1.18
+  stale_days_threshold: 120
+  excellent_response_rate: 0.65
+  poor_response_rate: 0.2
+risk_rules:
+  high_ai_skill_threshold: 4
+  short_skill_months_threshold: 8
+  cv_terms:
+    - computer vision
+    - image classification
+    - opencv
+    - object detection
+    - speech recognition
+    - tts
+    - asr
+    - robotics
+weights:
+  hard_fit: 0.4
+  systems_depth: 0.25
+  career_quality: 0.2
+  availability: 0.15
+  stage_b_stage_a: 0.7
+  stage_b_semantic: 0.2
+  stage_b_refinement: 0.1

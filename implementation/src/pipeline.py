@@ -1,0 +1,130 @@
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import heapq
+import json
+from pathlib import Path
+from typing import Any
+
+from src.config_loader import load_config_file
+from src.features import build_feature_vector
+from src.jd_parser import parse_jd
+from src.normalizer import normalize_candidate
+from src.scoring import compute_shortlist_refinement_score, compute_stage_a_score
+from src.semantic import HybridSemanticReranker
+from src.submission import validate_submission_csv, write_submission
+from src.text_utils import clamp
+from src.types import RoleSpec, ScoredCandidate
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Rank candidates for the Redrob hackathon.")
+    parser.add_argument("--candidates", required=True, help="Path to candidates.jsonl")
+    parser.add_argument("--jd", required=True, help="Path to job_description.md")
+    parser.add_argument("--out", required=True, help="Path to output CSV")
+    parser.add_argument("--config", default="", help="Optional YAML or JSON override config")
+    parser.add_argument("--shortlist-k", type=int, default=1000, help="Shortlist size for Stage B reranking")
+    parser.add_argument("--debug-topk", default="", help="Optional path to write shortlist debug JSON")
+    parser.add_argument("--model-cache-dir", default="", help="Optional local model cache directory")
+    parser.add_argument(
+        "--validator",
+        default=str(Path(__file__).resolve().parents[2] / "validate_submission.py"),
+        help="Path to validator script",
+    )
+    return parser
+
+
+def main() -> None:
+    args = build_arg_parser().parse_args()
+    override = load_config_file(args.config) if args.config else {}
+    spec = parse_jd(args.jd, override=override)
+    candidates = shortlist_candidates(
+        candidates_path=args.candidates,
+        spec=spec,
+        shortlist_k=args.shortlist_k,
+    )
+    reranked = rerank_shortlist(
+        candidates=candidates,
+        jd_text=Path(args.jd).read_text(encoding="utf-8"),
+        spec=spec,
+        model_cache_dir=args.model_cache_dir or None,
+    )
+    write_submission(args.out, reranked[:100])
+    errors = validate_submission_csv(args.validator, args.out)
+    if errors:
+        raise SystemExit("Submission validation failed:\n- " + "\n- ".join(errors))
+    if args.debug_topk:
+        dump_debug_topk(args.debug_topk, reranked)
+    print(f"Wrote valid submission to {args.out}")
+
+
+def shortlist_candidates(candidates_path: str, spec: RoleSpec, shortlist_k: int) -> list[ScoredCandidate]:
+    reference_date = dt.date.today()
+    heap: list[tuple[float, str, ScoredCandidate]] = []
+    with open(candidates_path, "r", encoding="utf-8") as handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            raw = json.loads(line)
+            normalized = normalize_candidate(raw)
+            features = build_feature_vector(normalized, spec, reference_date)
+            stage_a_score = compute_stage_a_score(features, spec)
+            scored = ScoredCandidate(
+                candidate_id=normalized.candidate_id,
+                normalized_candidate=normalized,
+                features=features,
+                stage_a_score=stage_a_score,
+                semantic_score=0.0,
+                shortlist_refinement_score=0.0,
+                behavior_multiplier=features.behavior_multiplier,
+                risk_penalty=features.risk_penalty,
+                final_score=stage_a_score,
+                reasoning_facts=features.evidence.copy(),
+            )
+            item = (stage_a_score, normalized.candidate_id, scored)
+            if len(heap) < shortlist_k:
+                heapq.heappush(heap, item)
+            else:
+                if item[0] > heap[0][0] or (item[0] == heap[0][0] and item[1] < heap[0][1]):
+                    heapq.heapreplace(heap, item)
+    return [item[2] for item in sorted(heap, key=lambda row: (-row[0], row[1]))]
+
+
+def rerank_shortlist(candidates: list[ScoredCandidate], jd_text: str, spec: RoleSpec, model_cache_dir: str | None) -> list[ScoredCandidate]:
+    reranker = HybridSemanticReranker(spec, model_cache_dir=model_cache_dir)
+    semantic_scores = reranker.score(jd_text, candidates)
+    stage_a_values = [candidate.stage_a_score for candidate in candidates]
+    stage_a_min = min(stage_a_values) if stage_a_values else 0.0
+    stage_a_max = max(stage_a_values) if stage_a_values else 1.0
+    stage_a_span = max(stage_a_max - stage_a_min, 1e-9)
+
+    for candidate, semantic_score in zip(candidates, semantic_scores):
+        candidate.semantic_score = semantic_score
+        candidate.shortlist_refinement_score = compute_shortlist_refinement_score(candidate.features)
+        normalized_stage_a = clamp((candidate.stage_a_score - stage_a_min) / stage_a_span, 0.0, 1.0)
+        candidate.final_score = (
+            spec.weights["stage_b_stage_a"] * normalized_stage_a
+            + spec.weights["stage_b_semantic"] * candidate.semantic_score
+            + spec.weights["stage_b_refinement"] * candidate.shortlist_refinement_score
+        )
+    return sorted(candidates, key=lambda row: (-round(row.final_score, 8), row.candidate_id))
+
+
+def dump_debug_topk(path: str, candidates: list[ScoredCandidate]) -> None:
+    rows: list[dict[str, Any]] = []
+    for rank, candidate in enumerate(candidates[:100], start=1):
+        rows.append(
+            {
+                "rank": rank,
+                "candidate_id": candidate.candidate_id,
+                "stage_a_score": round(candidate.stage_a_score, 6),
+                "semantic_score": round(candidate.semantic_score, 6),
+                "shortlist_refinement_score": round(candidate.shortlist_refinement_score, 6),
+                "final_score": round(candidate.final_score, 6),
+                "positives": candidate.features.positives,
+                "concerns": candidate.features.concerns,
+                "evidence": candidate.features.evidence,
+            }
+        )
+    Path(path).write_text(json.dumps(rows, indent=2), encoding="utf-8")

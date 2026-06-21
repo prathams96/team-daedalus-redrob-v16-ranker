@@ -1,0 +1,24 @@
+.DS_Store
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+
+# Large dataset artifacts
+candidates.jsonl
+candidates.jsonl.gz
+
+# Local outputs
+team_*.csv
+/tmp/
+
+# Local Python/ML environment
+implementation/.venv/
+implementation/.model_cache/
+implementation/src/__pycache__/
+implementation/tests/__pycache__/
+
+# Local editor/runtime noise
+.env
+.env.*

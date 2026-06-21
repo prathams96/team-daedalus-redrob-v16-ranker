@@ -1,0 +1,288 @@
+from __future__ import annotations
+
+import datetime as dt
+from typing import Iterable
+
+from src.normalizer import days_since
+from src.text_utils import clamp, contains_any, count_phrase_hits, join_nonempty, normalize_text, smooth_peak
+from src.types import FeatureVector, NormalizedCandidate, RoleSpec
+
+PRODUCT_INDUSTRIES = {"software", "saas", "fintech", "e-commerce", "ai/ml", "healthtech ai", "food delivery", "conversational ai", "edtech"}
+CONSULTING_COMPANIES = {
+    "tcs",
+    "infosys",
+    "wipro",
+    "accenture",
+    "cognizant",
+    "capgemini",
+    "mindtree",
+    "hcl",
+    "tech mahindra",
+}
+TECHNICAL_TITLE_HINTS = [
+    "engineer",
+    "scientist",
+    "developer",
+    "architect",
+    "research",
+    "ml",
+    "ai",
+    "search",
+    "relevance",
+    "data",
+]
+JUNIORITY_PENALTY_HINTS = ["junior", "intern", "trainee", "entry level"]
+
+
+def _flatten_clusters(clusters: dict[str, list[str]]) -> list[str]:
+    merged: list[str] = []
+    for values in clusters.values():
+        merged.extend(values)
+    return merged
+
+
+def _count_norm_hits(values: Iterable[str], phrases: list[str]) -> int:
+    joined = " ".join(values)
+    return count_phrase_hits(joined, phrases)
+
+
+def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, reference_date: dt.date) -> FeatureVector:
+    title_text = candidate.current_title_norm
+    skills_text = " ".join(candidate.skills_norm)
+    history_text = " ".join(join_nonempty([entry.title, entry.industry, entry.description]) for entry in candidate.career_history)
+    combined_text = join_nonempty([candidate.profile_text, skills_text, history_text])
+
+    target_titles = [normalize_text(t) for t in spec.target_titles]
+    adjacent_titles = [normalize_text(t) for t in spec.adjacent_titles]
+    negative_titles = [normalize_text(t) for t in spec.negative_titles]
+    retrieval_terms = _flatten_clusters(spec.required_skill_clusters)
+    adjacent_terms = _flatten_clusters(spec.adjacent_skill_clusters)
+    infra_terms = spec.required_skill_clusters.get("infra", [])
+    eval_terms = spec.required_skill_clusters.get("evaluation", [])
+
+    title_match = 1.0 if contains_any(title_text, target_titles) else 0.0
+    adjacent_title_match = 1.0 if contains_any(title_text, adjacent_titles) else 0.0
+    negative_title_penalty = 0.35 if contains_any(title_text, negative_titles) else 0.0
+
+    retrieval_hits = count_phrase_hits(combined_text, retrieval_terms)
+    llm_hits = count_phrase_hits(combined_text, spec.adjacent_skill_clusters.get("llm_adjacent", []))
+    infra_hits = count_phrase_hits(combined_text, infra_terms)
+    eval_hits = count_phrase_hits(combined_text, eval_terms)
+    data_platform_hits = count_phrase_hits(combined_text, spec.adjacent_skill_clusters.get("data_platform", []))
+
+    retrieval_strength = clamp((retrieval_hits + 0.5 * data_platform_hits) / 6.0, 0.0, 1.25)
+    llm_strength = clamp(llm_hits / 5.0, 0.0, 1.0)
+    search_infra_strength = clamp(infra_hits / 4.0, 0.0, 1.0)
+    evaluation_strength = clamp(eval_hits / 3.0, 0.0, 1.0)
+
+    product_history_hits = 0
+    consulting_history_hits = 0
+    for entry in candidate.career_history:
+        if entry.industry in PRODUCT_INDUSTRIES:
+            product_history_hits += 1
+        if normalize_text(entry.company) in CONSULTING_COMPANIES or entry.industry == "it services":
+            consulting_history_hits += 1
+    current_company_norm = normalize_text(candidate.current_company)
+    if current_company_norm in CONSULTING_COMPANIES:
+        consulting_history_hits += 1
+
+    product_background_score = clamp((product_history_hits + (candidate.current_industry in PRODUCT_INDUSTRIES)) / 3.0, 0.0, 1.0)
+    consulting_penalty = 0.22 if consulting_history_hits >= max(2, len(candidate.career_history)) and product_history_hits == 0 else 0.0
+    if consulting_history_hits and product_history_hits:
+        consulting_penalty = min(consulting_penalty, 0.10)
+
+    years_fit = smooth_peak(candidate.years_of_experience, spec.seniority_range[0], spec.seniority_range[1], spread=3.0)
+    python_or_backend = 1.0 if contains_any(combined_text, ["python", "backend", "microservices", "api", "production"]) else 0.0
+
+    technical_history_count = sum(
+        1
+        for entry in candidate.career_history
+        if contains_any(entry.title_norm, TECHNICAL_TITLE_HINTS) or contains_any(entry.description, ["python", "ml", "search", "backend", "model", "retrieval"])
+    )
+    technical_progression = clamp(technical_history_count / max(1.0, min(3.0, len(candidate.career_history))), 0.0, 1.0)
+
+    summary_quality = clamp(len(candidate.summary.split()) / 80.0, 0.0, 1.0)
+    career_quality_score = (
+        0.35 * technical_progression
+        + 0.25 * product_background_score
+        + 0.20 * summary_quality
+        + 0.20 * clamp(candidate.profile_completeness / 100.0, 0.0, 1.0)
+    )
+
+    open_to_work = bool(candidate.behavioral_signals.get("open_to_work_flag"))
+    recruiter_response_rate = float(candidate.behavioral_signals.get("recruiter_response_rate") or 0.0)
+    response_time_hours = float(candidate.behavioral_signals.get("avg_response_time_hours") or 0.0)
+    notice_days = float(candidate.behavioral_signals.get("notice_period_days") or 0.0)
+    interview_completion_rate = float(candidate.behavioral_signals.get("interview_completion_rate") or 0.0)
+    willing_to_relocate = bool(candidate.behavioral_signals.get("willing_to_relocate"))
+    preferred_work_mode = normalize_text(str(candidate.behavioral_signals.get("preferred_work_mode") or ""))
+    last_active_days = days_since(candidate.behavioral_signals.get("last_active_date"), reference_date)
+    last_active_score = 0.5
+    if last_active_days is not None:
+        last_active_score = clamp(1.0 - (last_active_days / 180.0), 0.0, 1.0)
+
+    relocation_fit = 1.0
+    preferred_cities = [normalize_text(city) for city in spec.location_policy.get("preferred_cities", [])]
+    location_norm = normalize_text(candidate.location)
+    if preferred_cities and not any(city in location_norm for city in preferred_cities):
+        relocation_fit = 0.65 if willing_to_relocate else 0.35
+
+    work_mode_bonus = 1.0 if not spec.location_policy.get("hybrid_preferred") or preferred_work_mode in {"hybrid", "flexible", ""} else 0.75
+    notice_score = clamp(1.0 - (notice_days / 180.0), 0.0, 1.0)
+    response_time_score = clamp(1.0 - (response_time_hours / 240.0), 0.0, 1.0)
+
+    availability_score = (
+        0.22 * (1.0 if open_to_work else 0.45)
+        + 0.20 * recruiter_response_rate
+        + 0.18 * last_active_score
+        + 0.12 * response_time_score
+        + 0.10 * interview_completion_rate
+        + 0.10 * notice_score
+        + 0.08 * relocation_fit
+    )
+    availability_score *= work_mode_bonus
+
+    behavior_multiplier = spec.behavioral_policy.get("base_multiplier", 1.0)
+    behavior_multiplier += (availability_score - 0.5) * 0.28
+    behavior_multiplier = clamp(
+        behavior_multiplier,
+        spec.behavioral_policy.get("min_multiplier", 0.82),
+        spec.behavioral_policy.get("max_multiplier", 1.18),
+    )
+
+    non_technical_penalty = 0.0
+    ai_skill_density = count_phrase_hits(skills_text, retrieval_terms + adjacent_terms)
+    if negative_title_penalty and ai_skill_density >= int(spec.risk_rules.get("high_ai_skill_threshold", 4)):
+        non_technical_penalty = 0.30
+
+    consistency_penalty = 0.0
+    short_advanced_skills = 0
+    for skill in candidate.skill_records:
+        proficiency = normalize_text(str(skill.get("proficiency") or ""))
+        duration = float(skill.get("duration_months") or 0.0)
+        name = normalize_text(str(skill.get("name") or ""))
+        if proficiency in {"advanced", "expert"} and duration <= spec.risk_rules.get("short_skill_months_threshold", 8):
+            if contains_any(name, retrieval_terms + adjacent_terms + spec.risk_rules.get("cv_terms", [])):
+                short_advanced_skills += 1
+    if short_advanced_skills >= 3:
+        consistency_penalty += 0.18
+    if candidate.years_of_experience >= 8 and negative_title_penalty and ai_skill_density >= 4:
+        consistency_penalty += 0.10
+    if contains_any(title_text, JUNIORITY_PENALTY_HINTS):
+        consistency_penalty += 0.14
+
+    cv_heavy = count_phrase_hits(combined_text, spec.risk_rules.get("cv_terms", []))
+    retrieval_without_ir = retrieval_hits == 0 and cv_heavy >= 2
+    if retrieval_without_ir:
+        consistency_penalty += 0.12
+
+    hard_fit_score = (
+        0.26 * title_match
+        + 0.14 * adjacent_title_match
+        + 0.18 * years_fit
+        + 0.22 * retrieval_strength
+        + 0.10 * python_or_backend
+        + 0.10 * product_background_score
+        - negative_title_penalty
+        - consulting_penalty
+    )
+    hard_fit_score = clamp(hard_fit_score, 0.0, 1.0)
+
+    systems_depth_score = clamp(
+        0.40 * retrieval_strength
+        + 0.25 * search_infra_strength
+        + 0.20 * evaluation_strength
+        + 0.15 * python_or_backend,
+        0.0,
+        1.0,
+    )
+
+    positives: list[str] = []
+    concerns: list[str] = []
+    if retrieval_strength >= 0.65:
+        positives.append("clear retrieval/search/recommendation evidence")
+    elif llm_strength >= 0.65:
+        positives.append("strong LLM-adjacent experience")
+    if search_infra_strength >= 0.50:
+        positives.append("search/vector infrastructure exposure")
+    if evaluation_strength >= 0.34:
+        positives.append("ranking or evaluation-system evidence")
+    if title_match:
+        positives.append(f"current title aligns with the role ({candidate.current_title})")
+    elif adjacent_title_match:
+        positives.append(f"adjacent technical title with transferable fit ({candidate.current_title})")
+    if candidate.years_of_experience:
+        positives.append(f"{candidate.years_of_experience:.1f} years of experience")
+    if availability_score >= 0.72:
+        positives.append("strong current hiring availability signals")
+
+    if consulting_penalty:
+        concerns.append("career is weighted toward IT services / consulting")
+    if non_technical_penalty:
+        concerns.append("current job family looks non-technical relative to claimed AI skills")
+    if notice_days >= 90:
+        concerns.append(f"long notice period ({int(notice_days)} days)")
+    if recruiter_response_rate <= 0.20:
+        concerns.append("low recruiter response rate")
+    if last_active_days is not None and last_active_days >= 120:
+        concerns.append("stale recent activity")
+    if retrieval_without_ir:
+        concerns.append("background leans toward CV/speech without enough IR/search evidence")
+    if contains_any(title_text, JUNIORITY_PENALTY_HINTS):
+        concerns.append("current title reads junior for a senior-level mandate")
+
+    total_risk_penalty = clamp(non_technical_penalty + consulting_penalty + consistency_penalty, 0.0, 0.60)
+
+    semantic_hint_text = join_nonempty(
+        [
+            candidate.current_title,
+            candidate.current_industry,
+            " ".join(candidate.skills[:20]),
+            " ".join(entry.description for entry in candidate.career_history[:3]),
+        ]
+    )
+
+    return FeatureVector(
+        candidate_id=candidate.candidate_id,
+        hard_fit_score=hard_fit_score,
+        systems_depth_score=systems_depth_score,
+        career_quality_score=clamp(career_quality_score, 0.0, 1.0),
+        availability_score=clamp(availability_score, 0.0, 1.0),
+        behavior_multiplier=behavior_multiplier,
+        risk_penalty=total_risk_penalty,
+        title_match=title_match,
+        adjacent_title_match=adjacent_title_match,
+        negative_title_penalty=negative_title_penalty,
+        retrieval_strength=retrieval_strength,
+        llm_strength=llm_strength,
+        search_infra_strength=search_infra_strength,
+        evaluation_strength=evaluation_strength,
+        product_background_score=product_background_score,
+        consulting_penalty=consulting_penalty,
+        non_technical_penalty=non_technical_penalty,
+        consistency_penalty=consistency_penalty,
+        semantic_hint_text=semantic_hint_text,
+        positives=positives,
+        concerns=concerns,
+        evidence={
+            "title": candidate.current_title,
+            "company": candidate.current_company,
+            "industry": candidate.current_industry,
+            "years_of_experience": candidate.years_of_experience,
+            "availability_score": round(availability_score, 4),
+            "retrieval_strength": round(retrieval_strength, 4),
+            "llm_strength": round(llm_strength, 4),
+            "search_infra_strength": round(search_infra_strength, 4),
+            "evaluation_strength": round(evaluation_strength, 4),
+            "skills": candidate.skills[:12],
+            "concerns": concerns[:],
+            "positives": positives[:],
+            "behavior": {
+                "open_to_work_flag": open_to_work,
+                "recruiter_response_rate": recruiter_response_rate,
+                "last_active_days": last_active_days,
+                "notice_period_days": notice_days,
+                "interview_completion_rate": interview_completion_rate,
+            },
+        },
+    )
