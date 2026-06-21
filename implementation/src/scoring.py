@@ -31,7 +31,7 @@ def compute_shortlist_refinement_score(features: FeatureVector) -> float:
     score -= 0.22 * features.non_technical_penalty
     score -= 0.15 * features.consistency_penalty
     score -= 0.15 * features.skill_inflation_penalty
-    score -= 0.12 * features.generic_ranking_penalty
+    score -= 0.08 * features.generic_ranking_penalty
     if features.availability_score < 0.70:
         score -= 0.06
     if features.evidence["behavior"]["notice_period_days"] >= 90:

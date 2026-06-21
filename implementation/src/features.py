@@ -287,7 +287,7 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
         skill_inflation_penalty += 0.08
     generic_ranking_penalty = 0.0
     if generic_ranking_hits >= 2 and recruiter_domain_score < 0.20:
-        generic_ranking_penalty += 0.06
+        generic_ranking_penalty += 0.03
     if production_retrieval_score >= 0.60 and recruiter_domain_score >= 0.35:
         generic_ranking_penalty = max(0.0, generic_ranking_penalty - 0.04)
 

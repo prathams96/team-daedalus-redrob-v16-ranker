@@ -14,6 +14,13 @@ def _build_must_have_text(spec: RoleSpec) -> str:
     return " ".join(parts)
 
 
+def _build_cluster_texts(spec: RoleSpec) -> dict[str, str]:
+    return {
+        key: " ".join(values)
+        for key, values in spec.required_skill_clusters.items()
+    }
+
+
 def _maybe_import_sklearn():
     try:
         from sklearn.feature_extraction.text import TfidfVectorizer  # type: ignore
@@ -30,6 +37,9 @@ class HybridSemanticReranker:
         self.model_cache_dir = model_cache_dir
         self.jd_text = ""
         self.must_have_text = _build_must_have_text(spec)
+        self.cluster_texts = _build_cluster_texts(spec)
+        self.target_title_text = " ".join(spec.target_titles)
+        self.adjacent_title_text = " ".join(spec.adjacent_titles)
         self.vectorizer = None
         self.cosine_similarity = None
         self.embedding_model = None
@@ -57,10 +67,16 @@ class HybridSemanticReranker:
         self.jd_text = jd_text
         lexical_scores = self._lexical_scores(jd_text, candidates)
         embedding_scores = self._embedding_scores(jd_text, candidates)
+        section_scores = self._section_scores(jd_text, candidates)
         scores: list[float] = []
         for idx, candidate in enumerate(candidates):
             conflict_penalty = self._disqualifier_conflict_penalty(candidate)
-            score = 0.55 * lexical_scores[idx] + 0.45 * embedding_scores[idx] - conflict_penalty
+            score = (
+                0.22 * lexical_scores[idx]
+                + 0.33 * embedding_scores[idx]
+                + 0.45 * section_scores[idx]
+                - conflict_penalty
+            )
             scores.append(clamp(score, 0.0, 1.0))
         return scores
 
@@ -104,6 +120,83 @@ class HybridSemanticReranker:
         must_scores = np.clip(candidate_embeddings @ must_embedding, 0.0, 1.0)
         return [clamp(0.6 * float(a) + 0.4 * float(b), 0.0, 1.0) for a, b in zip(jd_scores, must_scores)]
 
+    def _section_scores(self, jd_text: str, candidates: list[ScoredCandidate]) -> list[float]:
+        if self.embedding_model is None:
+            return self._fallback_section_scores(jd_text, candidates)
+
+        import numpy as np  # type: ignore
+
+        query_texts = [
+            jd_text,
+            self.must_have_text,
+            self.target_title_text,
+            self.adjacent_title_text,
+            self.cluster_texts.get("retrieval", ""),
+            self.cluster_texts.get("infra", ""),
+            self.cluster_texts.get("evaluation", ""),
+        ]
+        candidate_sections = []
+        for candidate in candidates:
+            candidate_sections.extend(self._candidate_section_texts(candidate))
+
+        embeddings = self.embedding_model.encode(query_texts + candidate_sections, convert_to_numpy=True, normalize_embeddings=True)
+        query_embeddings = embeddings[: len(query_texts)]
+        section_embeddings = embeddings[len(query_texts) :]
+
+        jd_emb = query_embeddings[0]
+        must_emb = query_embeddings[1]
+        target_title_emb = query_embeddings[2]
+        adjacent_title_emb = query_embeddings[3]
+        retrieval_emb = query_embeddings[4]
+        infra_emb = query_embeddings[5]
+        eval_emb = query_embeddings[6]
+
+        scores: list[float] = []
+        for idx in range(len(candidates)):
+            start = idx * 6
+            title_emb, skills_emb, summary_emb, history_emb, recent_emb, profile_emb = section_embeddings[start : start + 6]
+            title_score = max(float(title_emb @ target_title_emb), 0.75 * float(title_emb @ adjacent_title_emb))
+            skill_score = 0.55 * float(skills_emb @ retrieval_emb) + 0.25 * float(skills_emb @ infra_emb) + 0.20 * float(skills_emb @ eval_emb)
+            history_score = 0.45 * float(history_emb @ jd_emb) + 0.25 * float(history_emb @ must_emb) + 0.30 * float(recent_emb @ retrieval_emb)
+            summary_score = 0.60 * float(summary_emb @ jd_emb) + 0.40 * float(profile_emb @ must_emb)
+            score = (
+                0.22 * clamp(title_score, 0.0, 1.0)
+                + 0.26 * clamp(skill_score, 0.0, 1.0)
+                + 0.34 * clamp(history_score, 0.0, 1.0)
+                + 0.18 * clamp(summary_score, 0.0, 1.0)
+            )
+            scores.append(clamp(score, 0.0, 1.0))
+        return scores
+
+    def _candidate_section_texts(self, candidate: ScoredCandidate) -> list[str]:
+        normalized = candidate.normalized_candidate
+        title_text = " ".join(
+            filter(
+                None,
+                [
+                    normalized.current_title,
+                    normalized.current_company,
+                    normalized.current_industry,
+                ],
+            )
+        )
+        skills_text = " ".join(normalized.skills[:20])
+        summary_text = normalized.summary or normalized.profile_text
+        history_text = " ".join(entry.description for entry in normalized.career_history[:3])
+        recent_roles_text = " ".join(
+            f"{entry.title} {entry.company} {entry.industry}"
+            for entry in normalized.career_history[:3]
+        )
+        profile_text = normalized.profile_text
+        return [
+            title_text,
+            skills_text,
+            summary_text,
+            history_text,
+            recent_roles_text,
+            profile_text,
+        ]
+
     def _fallback_embedding_scores(self, jd_text: str, candidates: list[ScoredCandidate]) -> list[float]:
         jd_tokens = tokenize(jd_text)
         must_tokens = tokenize(self.must_have_text)
@@ -111,6 +204,38 @@ class HybridSemanticReranker:
         for candidate in candidates:
             candidate_tokens = tokenize(candidate.features.semantic_hint_text)
             score = 0.6 * overlap_ratio(jd_tokens, candidate_tokens) + 0.4 * overlap_ratio(must_tokens, candidate_tokens)
+            scores.append(clamp(score, 0.0, 1.0))
+        return scores
+
+    def _fallback_section_scores(self, jd_text: str, candidates: list[ScoredCandidate]) -> list[float]:
+        jd_tokens = tokenize(jd_text)
+        must_tokens = tokenize(self.must_have_text)
+        target_title_tokens = tokenize(self.target_title_text)
+        retrieval_tokens = tokenize(self.cluster_texts.get("retrieval", ""))
+        infra_tokens = tokenize(self.cluster_texts.get("infra", ""))
+        eval_tokens = tokenize(self.cluster_texts.get("evaluation", ""))
+
+        scores: list[float] = []
+        for candidate in candidates:
+            title_text, skills_text, summary_text, history_text, recent_roles_text, profile_text = self._candidate_section_texts(candidate)
+            title_score = 0.7 * overlap_ratio(target_title_tokens, tokenize(title_text)) + 0.3 * overlap_ratio(jd_tokens, tokenize(title_text))
+            skill_score = (
+                0.5 * overlap_ratio(retrieval_tokens, tokenize(skills_text))
+                + 0.25 * overlap_ratio(infra_tokens, tokenize(skills_text))
+                + 0.25 * overlap_ratio(eval_tokens, tokenize(skills_text))
+            )
+            history_score = (
+                0.5 * overlap_ratio(jd_tokens, tokenize(history_text))
+                + 0.25 * overlap_ratio(must_tokens, tokenize(history_text))
+                + 0.25 * overlap_ratio(retrieval_tokens, tokenize(recent_roles_text))
+            )
+            summary_score = 0.6 * overlap_ratio(jd_tokens, tokenize(summary_text)) + 0.4 * overlap_ratio(must_tokens, tokenize(profile_text))
+            score = (
+                0.22 * clamp(title_score, 0.0, 1.0)
+                + 0.26 * clamp(skill_score, 0.0, 1.0)
+                + 0.34 * clamp(history_score, 0.0, 1.0)
+                + 0.18 * clamp(summary_score, 0.0, 1.0)
+            )
             scores.append(clamp(score, 0.0, 1.0))
         return scores
 
