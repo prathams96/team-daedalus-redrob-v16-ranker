@@ -95,6 +95,7 @@ class ScoredCandidate:
     stage_a_score: float
     semantic_score: float
     cross_encoder_score: float
+    prototype_reranker_score: float
     shortlist_refinement_score: float
     behavior_multiplier: float
     risk_penalty: float

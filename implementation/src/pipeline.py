@@ -11,6 +11,7 @@ from src.config_loader import load_config_file
 from src.features import build_feature_vector
 from src.jd_parser import parse_jd
 from src.normalizer import normalize_candidate
+from src.prototype_reranker import PrototypeLatentReranker
 from src.scoring import compute_shortlist_refinement_score, compute_stage_a_score
 from src.semantic import HybridSemanticReranker
 from src.submission import validate_submission_csv, write_submission
@@ -79,6 +80,7 @@ def shortlist_candidates(candidates_path: str, spec: RoleSpec, shortlist_k: int)
                 stage_a_score=stage_a_score,
                 semantic_score=0.0,
                 cross_encoder_score=0.0,
+                prototype_reranker_score=0.0,
                 shortlist_refinement_score=0.0,
                 behavior_multiplier=features.behavior_multiplier,
                 risk_penalty=features.risk_penalty,
@@ -137,6 +139,15 @@ def rerank_shortlist(
             + weights["stage_b_refinement"] * candidate.shortlist_refinement_score
             + weights.get("stage_b_cross_encoder", 0.0) * candidate.cross_encoder_score
         )
+
+    prototype_reranker = PrototypeLatentReranker()
+    prototype_result = prototype_reranker.score(prelim_sorted)
+    for candidate, prototype_score in zip(prelim_sorted, prototype_result.scores):
+        candidate.prototype_reranker_score = prototype_score
+        candidate.final_score = (
+            candidate.final_score
+            + weights.get("stage_b_prototype_reranker", 0.0) * candidate.prototype_reranker_score
+        )
     return sorted(prelim_sorted, key=lambda row: (-round(row.final_score, 8), row.candidate_id))
 
 
@@ -150,6 +161,7 @@ def dump_debug_topk(path: str, candidates: list[ScoredCandidate]) -> None:
                 "stage_a_score": round(float(candidate.stage_a_score), 6),
                 "semantic_score": round(float(candidate.semantic_score), 6),
                 "cross_encoder_score": round(float(candidate.cross_encoder_score), 6),
+                "prototype_reranker_score": round(float(candidate.prototype_reranker_score), 6),
                 "shortlist_refinement_score": round(float(candidate.shortlist_refinement_score), 6),
                 "final_score": round(float(candidate.final_score), 6),
                 "positives": candidate.features.positives,
