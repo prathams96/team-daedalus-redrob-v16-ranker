@@ -71,6 +71,7 @@ class FeatureVector:
     title_specificity_score: float
     retrieval_strength: float
     production_retrieval_score: float
+    recruiter_domain_score: float
     llm_strength: float
     search_infra_strength: float
     evaluation_strength: float
@@ -79,6 +80,7 @@ class FeatureVector:
     non_technical_penalty: float
     consistency_penalty: float
     skill_inflation_penalty: float
+    generic_ranking_penalty: float
     semantic_hint_text: str
     positives: list[str] = field(default_factory=list)
     concerns: list[str] = field(default_factory=list)
