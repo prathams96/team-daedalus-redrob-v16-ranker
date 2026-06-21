@@ -1,0 +1,56 @@
+role_family: ml_platform
+target_titles:
+  - ml platform engineer
+  - mlops engineer
+  - platform engineer
+  - backend engineer
+  - machine learning engineer
+adjacent_titles:
+  - software engineer
+  - ai engineer
+  - data engineer
+  - research engineer
+required_skill_clusters:
+  serving:
+    - model serving
+    - deployment
+    - production
+    - apis
+    - backend
+    - microservices
+  platform:
+    - airflow
+    - kafka
+    - feature store
+    - ci/cd
+    - observability
+    - kubernetes
+    - docker
+  mlops:
+    - mlops
+    - monitoring
+    - reliability
+    - orchestration
+    - pipelines
+  engineering:
+    - python
+    - system design
+    - distributed systems
+    - shipped
+preferred_industries:
+  - software
+  - saas
+  - ai/ml
+  - fintech
+seniority_range: [6.0, 10.0]
+weights:
+  hard_fit: 0.38
+  systems_depth: 0.28
+  career_quality: 0.19
+  availability: 0.15
+  stage_b_stage_a: 0.5
+  stage_b_semantic: 0.24
+  stage_b_refinement: 0.08
+  stage_b_cross_encoder: 0.06
+  stage_b_prototype_reranker: 0.04
+  stage_b_pairwise_reranker: 0.08

@@ -1,0 +1,47 @@
+role_family: recommendation_ml
+target_titles:
+  - recommendation systems engineer
+  - machine learning engineer
+  - ml engineer
+  - personalization engineer
+  - applied scientist
+adjacent_titles:
+  - ai engineer
+  - data scientist
+  - search engineer
+  - backend engineer
+required_skill_clusters:
+  retrieval:
+    - recommendation systems
+    - recommender
+    - personalization
+    - candidate generation
+    - ranking
+    - retrieval
+    - embeddings
+  infra:
+    - faiss
+    - qdrant
+    - pinecone
+    - feature store
+    - kafka
+    - airflow
+  evaluation:
+    - ndcg
+    - mrr
+    - a/b testing
+    - offline evaluation
+    - online evaluation
+  engineering:
+    - python
+    - production
+    - shipped
+    - backend
+    - system design
+preferred_industries:
+  - software
+  - saas
+  - e-commerce
+  - food delivery
+  - streaming
+seniority_range: [5.0, 9.0]

@@ -20,6 +20,11 @@ DEFAULT_WEIGHTS = {
     "stage_b_pairwise_reranker": 0.08,
 }
 
+REPLACE_ON_OVERRIDE_KEYS = {
+    "required_skill_clusters",
+    "adjacent_skill_clusters",
+}
+
 
 def _extract_experience_range(text: str) -> tuple[float, float]:
     match = re.search(r"(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)\s+years", text, re.I)
@@ -183,6 +188,12 @@ def parse_jd(jd_path: str, override: dict[str, Any] | None = None) -> RoleSpec:
         spec_data = _deep_merge(spec_data, override)
         spec_data["source_notes"] = list(spec_data.get("source_notes", [])) + ["override_applied"]
 
+    spec_data["risk_rules"]["non_technical_penalty_titles"] = spec_data["negative_titles"]
+    spec_data["risk_rules"]["retrieval_terms"] = (
+        spec_data["required_skill_clusters"].get("retrieval", [])
+        + spec_data["required_skill_clusters"].get("infra", [])
+    )
+
     return RoleSpec(
         role_family=spec_data["role_family"],
         target_titles=spec_data["target_titles"],
@@ -204,6 +215,9 @@ def parse_jd(jd_path: str, override: dict[str, Any] | None = None) -> RoleSpec:
 def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     merged = dict(base)
     for key, value in override.items():
+        if key in REPLACE_ON_OVERRIDE_KEYS:
+            merged[key] = value
+            continue
         if isinstance(value, dict) and isinstance(merged.get(key), dict):
             merged[key] = _deep_merge(merged[key], value)
         else:
