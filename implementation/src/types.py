@@ -100,6 +100,7 @@ class ScoredCandidate:
     cross_encoder_score: float
     prototype_reranker_score: float
     pairwise_reranker_score: float
+    auxiliary_gate_score: float
     shortlist_refinement_score: float
     behavior_multiplier: float
     risk_penalty: float

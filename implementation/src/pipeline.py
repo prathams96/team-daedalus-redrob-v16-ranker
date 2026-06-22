@@ -4,6 +4,7 @@ import argparse
 import datetime as dt
 import heapq
 import json
+import statistics
 from pathlib import Path
 from typing import Any
 
@@ -83,6 +84,7 @@ def shortlist_candidates(candidates_path: str, spec: RoleSpec, shortlist_k: int)
                 cross_encoder_score=0.0,
                 prototype_reranker_score=0.0,
                 pairwise_reranker_score=0.0,
+                auxiliary_gate_score=1.0,
                 shortlist_refinement_score=0.0,
                 behavior_multiplier=features.behavior_multiplier,
                 risk_penalty=features.risk_penalty,
@@ -134,33 +136,38 @@ def rerank_shortlist(
     cross_scale = float(weights.get("stage_b_cross_encoder_scale", 1.0))
 
     for candidate in prelim_sorted:
-        normalized_stage_a = clamp((candidate.stage_a_score - stage_a_min) / stage_a_span, 0.0, 1.0)
         candidate.cross_encoder_score = cross_score_by_id.get(candidate.candidate_id, candidate.semantic_score)
-        candidate.final_score = (
-            weights["stage_b_stage_a"] * normalized_stage_a
-            + weights["stage_b_semantic"] * candidate.semantic_score
-            + weights["stage_b_refinement"] * candidate.shortlist_refinement_score
-            + weights.get("stage_b_cross_encoder", 0.0) * cross_scale * candidate.cross_encoder_score
-        )
 
     prototype_reranker = PrototypeLatentReranker(spec)
     prototype_result = prototype_reranker.score(prelim_sorted)
     prototype_scale = float(weights.get("stage_b_prototype_scale", 1.0))
     for candidate, prototype_score in zip(prelim_sorted, prototype_result.scores):
         candidate.prototype_reranker_score = prototype_score
-        candidate.final_score = (
-            candidate.final_score
-            + weights.get("stage_b_prototype_reranker", 0.0) * prototype_scale * candidate.prototype_reranker_score
-        )
 
     pairwise_reranker = PairwisePreferenceReranker(spec)
     pairwise_result = pairwise_reranker.score(prelim_sorted)
     pairwise_scale = float(weights.get("stage_b_pairwise_scale", 1.0))
     for candidate, pairwise_score in zip(prelim_sorted, pairwise_result.scores):
         candidate.pairwise_reranker_score = pairwise_score
+
+    auxiliary_profiles = _build_auxiliary_profiles(prelim_sorted)
+    for candidate in prelim_sorted:
+        normalized_stage_a = clamp((candidate.stage_a_score - stage_a_min) / stage_a_span, 0.0, 1.0)
+        candidate.auxiliary_gate_score = _auxiliary_gate(
+            candidate,
+            normalized_stage_a,
+            spec,
+            auxiliary_profiles.get(candidate.candidate_id, {}),
+        )
         candidate.final_score = (
-            candidate.final_score
-            + weights.get("stage_b_pairwise_reranker", 0.0) * pairwise_scale * candidate.pairwise_reranker_score
+            weights["stage_b_stage_a"] * normalized_stage_a
+            + weights["stage_b_semantic"] * candidate.semantic_score
+            + weights["stage_b_refinement"] * candidate.shortlist_refinement_score
+            + candidate.auxiliary_gate_score * (
+                weights.get("stage_b_cross_encoder", 0.0) * cross_scale * candidate.cross_encoder_score
+                + weights.get("stage_b_prototype_reranker", 0.0) * prototype_scale * candidate.prototype_reranker_score
+                + weights.get("stage_b_pairwise_reranker", 0.0) * pairwise_scale * candidate.pairwise_reranker_score
+            )
         )
     return sorted(prelim_sorted, key=lambda row: (-round(row.final_score, 8), row.candidate_id))
 
@@ -177,6 +184,7 @@ def dump_debug_topk(path: str, candidates: list[ScoredCandidate]) -> None:
                 "cross_encoder_score": round(float(candidate.cross_encoder_score), 6),
                 "prototype_reranker_score": round(float(candidate.prototype_reranker_score), 6),
                 "pairwise_reranker_score": round(float(candidate.pairwise_reranker_score), 6),
+                "auxiliary_gate_score": round(float(candidate.auxiliary_gate_score), 6),
                 "shortlist_refinement_score": round(float(candidate.shortlist_refinement_score), 6),
                 "final_score": round(float(candidate.final_score), 6),
                 "positives": candidate.features.positives,
@@ -185,3 +193,92 @@ def dump_debug_topk(path: str, candidates: list[ScoredCandidate]) -> None:
             }
         )
     Path(path).write_text(json.dumps(rows, indent=2), encoding="utf-8")
+
+
+def _auxiliary_gate(
+    candidate: ScoredCandidate,
+    normalized_stage_a: float,
+    spec: RoleSpec,
+    auxiliary_profile: dict[str, float],
+) -> float:
+    weights = spec.weights
+    retrieval_component = clamp(
+        float(weights.get("aux_retrieval_scale", 1.0))
+        * (0.70 * candidate.features.production_retrieval_score + 0.30 * candidate.features.recruiter_domain_score),
+        0.0,
+        1.0,
+    )
+    cluster_component = clamp(
+        float(weights.get("aux_cluster_scale", 1.0))
+        * (0.55 * candidate.features.required_cluster_coverage_score + 0.45 * candidate.features.required_cluster_depth_score),
+        0.0,
+        1.0,
+    )
+    engineering_component = clamp(
+        float(weights.get("aux_engineering_scale", 1.0)) * candidate.features.generic_engineering_score,
+        0.0,
+        1.0,
+    )
+    classic_strength = clamp(
+        0.36 * normalized_stage_a
+        + 0.20 * candidate.shortlist_refinement_score
+        + 0.12 * candidate.features.title_specificity_score
+        + 0.12 * max(retrieval_component, cluster_component)
+        + 0.10 * engineering_component
+        + 0.10 * candidate.features.title_match,
+        0.0,
+        1.0,
+    )
+    agreement = _score_agreement(
+        [
+            auxiliary_profile.get("semantic_rank", 0.0),
+            auxiliary_profile.get("cross_rank", 0.0),
+            auxiliary_profile.get("prototype_rank", 0.0),
+            auxiliary_profile.get("pairwise_rank", 0.0),
+        ],
+        float(weights.get("aux_gate_dispersion_scale", 0.22)),
+    )
+    gate_signal = (
+        float(weights.get("aux_gate_agreement_weight", 0.60)) * agreement
+        + float(weights.get("aux_gate_ambiguity_weight", 0.40)) * (1.0 - classic_strength)
+    )
+    minimum = float(weights.get("aux_gate_min", 0.45))
+    maximum = float(weights.get("aux_gate_max", 1.0))
+    return clamp(minimum + (maximum - minimum) * gate_signal, minimum, maximum)
+
+
+def _score_agreement(values: list[float], dispersion_scale: float) -> float:
+    if not values:
+        return 0.0
+    dispersion = statistics.pstdev(float(value) for value in values)
+    return clamp(1.0 - (dispersion / max(dispersion_scale, 1e-9)), 0.0, 1.0)
+
+
+def _build_auxiliary_profiles(candidates: list[ScoredCandidate]) -> dict[str, dict[str, float]]:
+    profiles = {candidate.candidate_id: {} for candidate in candidates}
+    score_keys = {
+        "semantic_rank": "semantic_score",
+        "cross_rank": "cross_encoder_score",
+        "prototype_rank": "prototype_reranker_score",
+        "pairwise_rank": "pairwise_reranker_score",
+    }
+    for profile_key, score_attr in score_keys.items():
+        for candidate_id, normalized_rank in _normalized_rank_map(candidates, score_attr).items():
+            profiles[candidate_id][profile_key] = normalized_rank
+    return profiles
+
+
+def _normalized_rank_map(candidates: list[ScoredCandidate], score_attr: str) -> dict[str, float]:
+    if not candidates:
+        return {}
+    ordered = sorted(
+        candidates,
+        key=lambda candidate: (-float(getattr(candidate, score_attr)), candidate.candidate_id),
+    )
+    if len(ordered) == 1:
+        return {ordered[0].candidate_id: 1.0}
+    denominator = max(len(ordered) - 1, 1)
+    return {
+        candidate.candidate_id: 1.0 - (index / denominator)
+        for index, candidate in enumerate(ordered)
+    }

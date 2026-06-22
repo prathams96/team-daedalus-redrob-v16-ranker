@@ -134,6 +134,11 @@ weights:
   aux_cluster_scale: 0.4
   aux_engineering_scale: 0.45
   aux_retrieval_scale: 1.0
+  aux_gate_min: 0.32
+  aux_gate_max: 0.95
+  aux_gate_agreement_weight: 0.58
+  aux_gate_ambiguity_weight: 0.42
+  aux_gate_dispersion_scale: 0.22
   semantic_lexical: 0.22
   semantic_embedding: 0.33
   semantic_section: 0.45
