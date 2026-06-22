@@ -35,12 +35,14 @@ DEFAULT_WEIGHTS = {
     "stage_b_cross_encoder_scale": 1.0,
     "stage_b_prototype_scale": 1.0,
     "stage_b_pairwise_scale": 1.0,
+    "stage_b_feature_calibrator_scale": 1.0,
     "stage_b_stage_a": 0.52,
     "stage_b_semantic": 0.22,
     "stage_b_refinement": 0.10,
     "stage_b_cross_encoder": 0.06,
     "stage_b_prototype_reranker": 0.04,
     "stage_b_pairwise_reranker": 0.08,
+    "stage_b_feature_calibrator": 0.05,
 }
 
 REPLACE_ON_OVERRIDE_KEYS = {

@@ -141,6 +141,7 @@ def summarize_role_results(spec: RoleSpec, ranked: list[ScoredCandidate], top_k:
         "avg_cross_encoder_score": round(float(sum(candidate.cross_encoder_score for candidate in rows) / len(rows)), 4),
         "avg_prototype_reranker_score": round(float(sum(candidate.prototype_reranker_score for candidate in rows) / len(rows)), 4),
         "avg_pairwise_reranker_score": round(float(sum(candidate.pairwise_reranker_score for candidate in rows) / len(rows)), 4),
+        "avg_feature_calibrator_score": round(float(sum(candidate.feature_calibrator_score for candidate in rows) / len(rows)), 4),
         "role_alignment_proxy": round(float(role_alignment_proxy), 4),
         "cluster_doc_rates": cluster_doc_rates,
         "cluster_hit_averages": cluster_hit_averages,

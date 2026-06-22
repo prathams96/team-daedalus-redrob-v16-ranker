@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from src.config_loader import load_config_file
+from src.feature_calibrator import FeatureCalibratedReranker
 from src.features import build_feature_vector
 from src.jd_parser import parse_jd
 from src.normalizer import normalize_candidate
@@ -84,6 +85,7 @@ def shortlist_candidates(candidates_path: str, spec: RoleSpec, shortlist_k: int)
                 cross_encoder_score=0.0,
                 prototype_reranker_score=0.0,
                 pairwise_reranker_score=0.0,
+                feature_calibrator_score=0.0,
                 auxiliary_gate_score=1.0,
                 shortlist_refinement_score=0.0,
                 behavior_multiplier=features.behavior_multiplier,
@@ -150,6 +152,16 @@ def rerank_shortlist(
     for candidate, pairwise_score in zip(prelim_sorted, pairwise_result.scores):
         candidate.pairwise_reranker_score = pairwise_score
 
+    feature_calibrator = FeatureCalibratedReranker(spec)
+    feature_calibrator_result = feature_calibrator.score(prelim_sorted)
+    feature_calibrator_scale = (
+        float(weights.get("stage_b_feature_calibrator_scale", 1.0))
+        if feature_calibrator_result.enabled else
+        0.0
+    )
+    for candidate, calibrator_score in zip(prelim_sorted, feature_calibrator_result.scores):
+        candidate.feature_calibrator_score = calibrator_score
+
     auxiliary_profiles = _build_auxiliary_profiles(prelim_sorted)
     for candidate in prelim_sorted:
         normalized_stage_a = clamp((candidate.stage_a_score - stage_a_min) / stage_a_span, 0.0, 1.0)
@@ -167,6 +179,7 @@ def rerank_shortlist(
                 weights.get("stage_b_cross_encoder", 0.0) * cross_scale * candidate.cross_encoder_score
                 + weights.get("stage_b_prototype_reranker", 0.0) * prototype_scale * candidate.prototype_reranker_score
                 + weights.get("stage_b_pairwise_reranker", 0.0) * pairwise_scale * candidate.pairwise_reranker_score
+                + weights.get("stage_b_feature_calibrator", 0.0) * feature_calibrator_scale * candidate.feature_calibrator_score
             )
         )
     return sorted(prelim_sorted, key=lambda row: (-round(row.final_score, 8), row.candidate_id))
@@ -184,6 +197,7 @@ def dump_debug_topk(path: str, candidates: list[ScoredCandidate]) -> None:
                 "cross_encoder_score": round(float(candidate.cross_encoder_score), 6),
                 "prototype_reranker_score": round(float(candidate.prototype_reranker_score), 6),
                 "pairwise_reranker_score": round(float(candidate.pairwise_reranker_score), 6),
+                "feature_calibrator_score": round(float(candidate.feature_calibrator_score), 6),
                 "auxiliary_gate_score": round(float(candidate.auxiliary_gate_score), 6),
                 "shortlist_refinement_score": round(float(candidate.shortlist_refinement_score), 6),
                 "final_score": round(float(candidate.final_score), 6),
@@ -235,6 +249,7 @@ def _auxiliary_gate(
             auxiliary_profile.get("cross_rank", 0.0),
             auxiliary_profile.get("prototype_rank", 0.0),
             auxiliary_profile.get("pairwise_rank", 0.0),
+            auxiliary_profile.get("feature_calibrator_rank", 0.0),
         ],
         float(weights.get("aux_gate_dispersion_scale", 0.22)),
     )
@@ -261,6 +276,7 @@ def _build_auxiliary_profiles(candidates: list[ScoredCandidate]) -> dict[str, di
         "cross_rank": "cross_encoder_score",
         "prototype_rank": "prototype_reranker_score",
         "pairwise_rank": "pairwise_reranker_score",
+        "feature_calibrator_rank": "feature_calibrator_score",
     }
     for profile_key, score_attr in score_keys.items():
         for candidate_id, normalized_rank in _normalized_rank_map(candidates, score_attr).items():

@@ -106,6 +106,24 @@ GENERIC_RANKING_TERMS = [
     "ticket resolution time",
     "churn prediction",
 ]
+OWNERSHIP_TERMS = [
+    "built",
+    "owned",
+    "led",
+    "launched",
+    "deployed",
+    "shipped",
+    "implemented",
+    "designed",
+    "scaled",
+    "optimized",
+    "productionized",
+    "operated",
+    "rollout",
+    "rollouts",
+    "migration",
+    "migrations",
+]
 
 
 def _flatten_clusters(clusters: dict[str, list[str]]) -> list[str]:
@@ -134,6 +152,21 @@ def _cluster_score(title_text: str, skills_text: str, history_text: str, combine
             + 0.18 * min(title_hits, 2)
             + 0.14 * min(combined_hits, 4)
         ) / 2.4,
+        0.0,
+        1.0,
+    )
+
+
+def _history_cluster_score(title_text: str, history_text: str, phrases: list[str]) -> float:
+    if not phrases:
+        return 0.0
+    title_hits = count_phrase_hits(title_text, phrases)
+    history_hits = count_phrase_hits(history_text, phrases)
+    return clamp(
+        (
+            0.76 * min(history_hits, 4)
+            + 0.24 * min(title_hits, 2)
+        ) / 2.8,
         0.0,
         1.0,
     )
@@ -190,6 +223,10 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
         cluster_name: _cluster_score(title_text, skills_text, history_text, combined_text, phrases)
         for cluster_name, phrases in spec.required_skill_clusters.items()
     }
+    history_cluster_scores = {
+        cluster_name: _history_cluster_score(title_text, history_text, phrases)
+        for cluster_name, phrases in spec.required_skill_clusters.items()
+    }
     required_cluster_coverage_score = clamp(
         sum(1 for score in cluster_scores.values() if score >= 0.15) / max(len(cluster_scores), 1),
         0.0,
@@ -197,6 +234,11 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
     )
     required_cluster_depth_score = clamp(
         sum(cluster_scores.values()) / max(len(cluster_scores), 1),
+        0.0,
+        1.0,
+    )
+    history_cluster_support_score = clamp(
+        sum(history_cluster_scores.values()) / max(len(history_cluster_scores), 1),
         0.0,
         1.0,
     )
@@ -219,6 +261,8 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
     weak_history_hits = count_phrase_hits(history_text, WEAK_RETRIEVAL_TERMS)
     recruiter_domain_hits = count_phrase_hits(history_text, RECRUITER_DOMAIN_TERMS)
     generic_ranking_hits = count_phrase_hits(history_text, GENERIC_RANKING_TERMS)
+    ownership_history_hits = count_phrase_hits(history_text, OWNERSHIP_TERMS)
+    ownership_profile_hits = count_phrase_hits(candidate.profile_text, OWNERSHIP_TERMS)
 
     retrieval_strength = clamp(
         0.70 * cluster_scores.get("retrieval", 0.0)
@@ -274,6 +318,20 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
         + 0.25 * engineering_cluster_score
         + 0.15 * cluster_scores.get("platform", 0.0)
         + 0.15 * cluster_scores.get("serving", 0.0),
+        0.0,
+        1.0,
+    )
+    ownership_language_score = clamp(
+        (0.80 * min(ownership_history_hits, 6) + 0.20 * min(ownership_profile_hits, 4)) / 4.8,
+        0.0,
+        1.0,
+    )
+    cluster_delivery_score = clamp(
+        0.34 * history_cluster_support_score
+        + 0.24 * ownership_language_score
+        + 0.18 * generic_engineering_score
+        + 0.14 * required_cluster_depth_score
+        + 0.10 * product_background_score,
         0.0,
         1.0,
     )
@@ -415,6 +473,8 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
         positives.append("multiple required JD skill clusters show up in experience")
     if generic_engineering_score >= 0.60:
         positives.append("production engineering signals align well with the role")
+    if cluster_delivery_score >= 0.52:
+        positives.append("career descriptions show delivered ownership in required skill areas")
     if production_retrieval_score >= 0.55:
         positives.append("career history shows shipped ranking/search ownership")
     if recruiter_domain_score >= 0.35:
@@ -454,6 +514,8 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
         concerns.append("profile leans more research-heavy than shipping-heavy")
     if skill_inflation_penalty >= 0.10:
         concerns.append("retrieval fit seems driven more by listed skills than by shipped career evidence")
+    if ownership_language_score < 0.12 and required_cluster_depth_score >= 0.55:
+        concerns.append("required skills appear, but delivery/ownership evidence is lighter than ideal")
     if generic_ranking_penalty >= 0.06:
         concerns.append("ranking experience looks more generic than recruiter-search specific")
     if required_cluster_coverage_score < 0.35:
@@ -488,6 +550,9 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
         title_specificity_score=title_specificity_score,
         required_cluster_coverage_score=required_cluster_coverage_score,
         required_cluster_depth_score=required_cluster_depth_score,
+        history_cluster_support_score=history_cluster_support_score,
+        ownership_language_score=ownership_language_score,
+        cluster_delivery_score=cluster_delivery_score,
         generic_engineering_score=generic_engineering_score,
         retrieval_strength=retrieval_strength,
         production_retrieval_score=production_retrieval_score,
@@ -518,6 +583,9 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
             "evaluation_strength": round(evaluation_strength, 4),
             "required_cluster_coverage_score": round(required_cluster_coverage_score, 4),
             "required_cluster_depth_score": round(required_cluster_depth_score, 4),
+            "history_cluster_support_score": round(history_cluster_support_score, 4),
+            "ownership_language_score": round(ownership_language_score, 4),
+            "cluster_delivery_score": round(cluster_delivery_score, 4),
             "generic_engineering_score": round(generic_engineering_score, 4),
             "title_specificity_score": round(title_specificity_score, 4),
             "skill_inflation_penalty": round(skill_inflation_penalty, 4),

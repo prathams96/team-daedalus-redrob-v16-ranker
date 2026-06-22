@@ -71,6 +71,9 @@ class FeatureVector:
     title_specificity_score: float
     required_cluster_coverage_score: float
     required_cluster_depth_score: float
+    history_cluster_support_score: float
+    ownership_language_score: float
+    cluster_delivery_score: float
     generic_engineering_score: float
     retrieval_strength: float
     production_retrieval_score: float
@@ -100,6 +103,7 @@ class ScoredCandidate:
     cross_encoder_score: float
     prototype_reranker_score: float
     pairwise_reranker_score: float
+    feature_calibrator_score: float
     auxiliary_gate_score: float
     shortlist_refinement_score: float
     behavior_multiplier: float

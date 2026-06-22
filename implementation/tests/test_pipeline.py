@@ -71,6 +71,8 @@ class PipelineTests(unittest.TestCase):
         retrieval_features = build_feature_vector(retrieval_candidate, self.spec, dt.date(2026, 6, 21))
         llm_features = build_feature_vector(llm_candidate, self.spec, dt.date(2026, 6, 21))
         self.assertGreater(retrieval_features.retrieval_strength, llm_features.retrieval_strength)
+        self.assertGreater(retrieval_features.cluster_delivery_score, llm_features.cluster_delivery_score)
+        self.assertGreater(retrieval_features.history_cluster_support_score, llm_features.history_cluster_support_score)
         self.assertGreater(compute_stage_a_score(retrieval_features, self.spec), compute_stage_a_score(llm_features, self.spec))
 
     def test_reasoning_uses_grounded_facts(self) -> None:
@@ -85,6 +87,7 @@ class PipelineTests(unittest.TestCase):
             cross_encoder_score=0.55,
             prototype_reranker_score=0.55,
             pairwise_reranker_score=0.55,
+            feature_calibrator_score=0.55,
             auxiliary_gate_score=0.55,
             shortlist_refinement_score=compute_shortlist_refinement_score(features, self.spec),
             behavior_multiplier=features.behavior_multiplier,
