@@ -12,6 +12,7 @@ candidates.jsonl.gz
 # Local outputs
 team_*.csv
 /tmp/
+implementation/experiments/
 
 # Local Python/ML environment
 implementation/.venv/

@@ -138,6 +138,7 @@ class PipelineTests(unittest.TestCase):
                     str(IMPL_ROOT / "configs" / "redrob_senior_ai_engineer.yaml"),
                     "--shortlist-k",
                     "100",
+                    "--disable-aux-rerankers",
                 ],
                 cwd=str(ROOT),
                 check=True,

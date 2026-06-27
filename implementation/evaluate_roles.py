@@ -21,6 +21,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--cross-encoder-top-k", type=int, default=100, help="Top-N slice for cross-encoder reranking")
     parser.add_argument("--model-cache-dir", default="", help="Optional local model cache directory")
     parser.add_argument("--out", default="", help="Optional path to write full JSON results")
+    parser.add_argument(
+        "--disable-aux-rerankers",
+        action="store_true",
+        help="Skip pseudo-label prototype, pairwise, and feature-calibrator rerankers",
+    )
     return parser
 
 
@@ -42,6 +47,7 @@ def main() -> None:
             top_k=args.top_k,
             cross_encoder_top_k=args.cross_encoder_top_k,
             model_cache_dir=args.model_cache_dir or None,
+            disable_aux_rerankers=args.disable_aux_rerankers,
         )
         results.append(result)
         summary = result["summary"]

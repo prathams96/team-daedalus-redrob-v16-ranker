@@ -4,6 +4,7 @@ import json
 import sys
 import tempfile
 import unittest
+import csv
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -11,6 +12,7 @@ IMPL_ROOT = ROOT / "implementation"
 sys.path.insert(0, str(IMPL_ROOT))
 
 from src.evaluation import aggregate_role_evaluations, discover_role_packs, evaluate_role_pack  # noqa: E402
+from src.experiments import evaluate_anchor_labels  # noqa: E402
 from src.jd_parser import parse_jd  # noqa: E402
 
 
@@ -60,6 +62,32 @@ class EvaluationTests(unittest.TestCase):
             override={"required_skill_clusters": {"serving": ["model serving"], "platform": ["airflow"]}},
         )
         self.assertEqual(set(spec.required_skill_clusters), {"serving", "platform"})
+
+    def test_anchor_label_metrics_use_validation_labels(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ranked_path = Path(tmpdir) / "ranked.csv"
+            labels_path = Path(tmpdir) / "labels.csv"
+            with ranked_path.open("w", encoding="utf-8", newline="") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(["candidate_id", "rank", "score", "reasoning"])
+                writer.writerow(["CAND_0000001", 1, "0.9", ""])
+                writer.writerow(["CAND_0000002", 2, "0.8", ""])
+                writer.writerow(["CAND_0000003", 3, "0.7", ""])
+            with labels_path.open("w", encoding="utf-8", newline="") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(["candidate_id", "label", "notes"])
+                writer.writerow(["CAND_0000001", "Strong Fit", ""])
+                writer.writerow(["CAND_0000002", "Honeypot/Trap", ""])
+                writer.writerow(["CAND_0000003", "Borderline", ""])
+                writer.writerow(["CAND_0000004", "", "unlabeled rows are ignored"])
+
+            metrics = evaluate_anchor_labels(ranked_path=str(ranked_path), labels_path=str(labels_path))
+
+        self.assertEqual(metrics["label_counts"]["Strong Fit"], 1)
+        self.assertEqual(metrics["label_counts"]["Honeypot/Trap"], 1)
+        self.assertEqual(metrics["honeypot_trap_count_at_100"], 1)
+        self.assertGreater(metrics["ndcg_at_10"], 0.0)
+        self.assertLessEqual(metrics["strong_or_borderline_precision_at_100"], 1.0)
 
 
 if __name__ == "__main__":

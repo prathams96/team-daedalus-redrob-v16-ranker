@@ -33,6 +33,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--debug-topk", default="", help="Optional path to write shortlist debug JSON")
     parser.add_argument("--model-cache-dir", default="", help="Optional local model cache directory")
     parser.add_argument(
+        "--disable-aux-rerankers",
+        action="store_true",
+        help="Skip pseudo-label prototype, pairwise, and feature-calibrator rerankers for ablation runs",
+    )
+    parser.add_argument(
         "--validator",
         default=str(Path(__file__).resolve().parents[2] / "validate_submission.py"),
         help="Path to validator script",
@@ -55,6 +60,7 @@ def main() -> None:
         spec=spec,
         model_cache_dir=args.model_cache_dir or None,
         cross_encoder_top_k=args.cross_encoder_top_k,
+        disable_aux_rerankers=args.disable_aux_rerankers,
     )
     write_submission(args.out, reranked[:100])
     errors = validate_submission_csv(args.validator, args.out)
@@ -108,6 +114,7 @@ def rerank_shortlist(
     spec: RoleSpec,
     model_cache_dir: str | None,
     cross_encoder_top_k: int,
+    disable_aux_rerankers: bool = False,
 ) -> list[ScoredCandidate]:
     reranker = HybridSemanticReranker(spec, model_cache_dir=model_cache_dir)
     semantic_scores = reranker.score(jd_text, candidates)
@@ -140,29 +147,41 @@ def rerank_shortlist(
     for candidate in prelim_sorted:
         candidate.cross_encoder_score = cross_score_by_id.get(candidate.candidate_id, candidate.semantic_score)
 
-    prototype_reranker = PrototypeLatentReranker(spec)
-    prototype_result = prototype_reranker.score(prelim_sorted)
     prototype_scale = float(weights.get("stage_b_prototype_scale", 1.0))
-    for candidate, prototype_score in zip(prelim_sorted, prototype_result.scores):
-        candidate.prototype_reranker_score = prototype_score
+    if disable_aux_rerankers:
+        prototype_scale = 0.0
+        for candidate in prelim_sorted:
+            candidate.prototype_reranker_score = 0.0
+    else:
+        prototype_reranker = PrototypeLatentReranker(spec)
+        prototype_result = prototype_reranker.score(prelim_sorted)
+        for candidate, prototype_score in zip(prelim_sorted, prototype_result.scores):
+            candidate.prototype_reranker_score = prototype_score
 
-    pairwise_reranker = PairwisePreferenceReranker(spec)
-    pairwise_result = pairwise_reranker.score(prelim_sorted)
     pairwise_scale = float(weights.get("stage_b_pairwise_scale", 1.0))
-    for candidate, pairwise_score in zip(prelim_sorted, pairwise_result.scores):
-        candidate.pairwise_reranker_score = pairwise_score
+    if disable_aux_rerankers:
+        pairwise_scale = 0.0
+        for candidate in prelim_sorted:
+            candidate.pairwise_reranker_score = 0.0
+    else:
+        pairwise_reranker = PairwisePreferenceReranker(spec)
+        pairwise_result = pairwise_reranker.score(prelim_sorted)
+        for candidate, pairwise_score in zip(prelim_sorted, pairwise_result.scores):
+            candidate.pairwise_reranker_score = pairwise_score
 
-    feature_calibrator = FeatureCalibratedReranker(spec)
-    feature_calibrator_result = feature_calibrator.score(prelim_sorted)
-    feature_calibrator_scale = (
-        float(weights.get("stage_b_feature_calibrator_scale", 1.0))
-        if feature_calibrator_result.enabled else
-        0.0
-    )
-    for candidate, calibrator_score in zip(prelim_sorted, feature_calibrator_result.scores):
-        candidate.feature_calibrator_score = calibrator_score
+    feature_calibrator_scale = float(weights.get("stage_b_feature_calibrator_scale", 1.0))
+    if disable_aux_rerankers:
+        feature_calibrator_scale = 0.0
+        for candidate in prelim_sorted:
+            candidate.feature_calibrator_score = 0.0
+    else:
+        feature_calibrator = FeatureCalibratedReranker(spec)
+        feature_calibrator_result = feature_calibrator.score(prelim_sorted)
+        feature_calibrator_scale = feature_calibrator_scale if feature_calibrator_result.enabled else 0.0
+        for candidate, calibrator_score in zip(prelim_sorted, feature_calibrator_result.scores):
+            candidate.feature_calibrator_score = calibrator_score
 
-    auxiliary_profiles = _build_auxiliary_profiles(prelim_sorted)
+    auxiliary_profiles = _build_auxiliary_profiles(prelim_sorted, include_aux_rerankers=not disable_aux_rerankers)
     for candidate in prelim_sorted:
         normalized_stage_a = clamp((candidate.stage_a_score - stage_a_min) / stage_a_span, 0.0, 1.0)
         candidate.auxiliary_gate_score = _auxiliary_gate(
@@ -171,18 +190,62 @@ def rerank_shortlist(
             spec,
             auxiliary_profiles.get(candidate.candidate_id, {}),
         )
-        candidate.final_score = (
-            weights["stage_b_stage_a"] * normalized_stage_a
-            + weights["stage_b_semantic"] * candidate.semantic_score
-            + weights["stage_b_refinement"] * candidate.shortlist_refinement_score
-            + candidate.auxiliary_gate_score * (
-                weights.get("stage_b_cross_encoder", 0.0) * cross_scale * candidate.cross_encoder_score
-                + weights.get("stage_b_prototype_reranker", 0.0) * prototype_scale * candidate.prototype_reranker_score
-                + weights.get("stage_b_pairwise_reranker", 0.0) * pairwise_scale * candidate.pairwise_reranker_score
-                + weights.get("stage_b_feature_calibrator", 0.0) * feature_calibrator_scale * candidate.feature_calibrator_score
-            )
+        candidate.final_score = _normalized_stage_b_score(
+            spec,
+            normalized_stage_a=normalized_stage_a,
+            semantic_score=candidate.semantic_score,
+            shortlist_refinement_score=candidate.shortlist_refinement_score,
+            cross_encoder_score=candidate.cross_encoder_score,
+            prototype_reranker_score=candidate.prototype_reranker_score,
+            pairwise_reranker_score=candidate.pairwise_reranker_score,
+            feature_calibrator_score=candidate.feature_calibrator_score,
+            auxiliary_gate_score=candidate.auxiliary_gate_score,
+            cross_scale=cross_scale,
+            prototype_scale=prototype_scale,
+            pairwise_scale=pairwise_scale,
+            feature_calibrator_scale=feature_calibrator_scale,
         )
     return sorted(prelim_sorted, key=lambda row: (-round(row.final_score, 8), row.candidate_id))
+
+
+def _normalized_stage_b_score(
+    spec: RoleSpec,
+    *,
+    normalized_stage_a: float,
+    semantic_score: float,
+    shortlist_refinement_score: float,
+    cross_encoder_score: float,
+    prototype_reranker_score: float,
+    pairwise_reranker_score: float,
+    feature_calibrator_score: float,
+    auxiliary_gate_score: float,
+    cross_scale: float,
+    prototype_scale: float,
+    pairwise_scale: float,
+    feature_calibrator_scale: float,
+) -> float:
+    weights = spec.weights
+    components = [
+        (float(weights["stage_b_stage_a"]), normalized_stage_a),
+        (float(weights["stage_b_semantic"]), semantic_score),
+        (float(weights["stage_b_refinement"]), shortlist_refinement_score),
+        (auxiliary_gate_score * float(weights.get("stage_b_cross_encoder", 0.0)) * cross_scale, cross_encoder_score),
+        (
+            auxiliary_gate_score * float(weights.get("stage_b_prototype_reranker", 0.0)) * prototype_scale,
+            prototype_reranker_score,
+        ),
+        (
+            auxiliary_gate_score * float(weights.get("stage_b_pairwise_reranker", 0.0)) * pairwise_scale,
+            pairwise_reranker_score,
+        ),
+        (
+            auxiliary_gate_score * float(weights.get("stage_b_feature_calibrator", 0.0)) * feature_calibrator_scale,
+            feature_calibrator_score,
+        ),
+    ]
+    numerator = sum(weight * score for weight, score in components if weight > 0)
+    denominator = sum(weight for weight, _score in components if weight > 0)
+    return clamp(numerator / max(denominator, 1e-9), 0.0, 1.0)
 
 
 def dump_debug_topk(path: str, candidates: list[ScoredCandidate]) -> None:
@@ -243,16 +306,8 @@ def _auxiliary_gate(
         0.0,
         1.0,
     )
-    agreement = _score_agreement(
-        [
-            auxiliary_profile.get("semantic_rank", 0.0),
-            auxiliary_profile.get("cross_rank", 0.0),
-            auxiliary_profile.get("prototype_rank", 0.0),
-            auxiliary_profile.get("pairwise_rank", 0.0),
-            auxiliary_profile.get("feature_calibrator_rank", 0.0),
-        ],
-        float(weights.get("aux_gate_dispersion_scale", 0.22)),
-    )
+    agreement_values = list(auxiliary_profile.values())
+    agreement = _score_agreement(agreement_values, float(weights.get("aux_gate_dispersion_scale", 0.22)))
     gate_signal = (
         float(weights.get("aux_gate_agreement_weight", 0.60)) * agreement
         + float(weights.get("aux_gate_ambiguity_weight", 0.40)) * (1.0 - classic_strength)
@@ -269,15 +324,24 @@ def _score_agreement(values: list[float], dispersion_scale: float) -> float:
     return clamp(1.0 - (dispersion / max(dispersion_scale, 1e-9)), 0.0, 1.0)
 
 
-def _build_auxiliary_profiles(candidates: list[ScoredCandidate]) -> dict[str, dict[str, float]]:
+def _build_auxiliary_profiles(
+    candidates: list[ScoredCandidate],
+    *,
+    include_aux_rerankers: bool = True,
+) -> dict[str, dict[str, float]]:
     profiles = {candidate.candidate_id: {} for candidate in candidates}
     score_keys = {
         "semantic_rank": "semantic_score",
         "cross_rank": "cross_encoder_score",
-        "prototype_rank": "prototype_reranker_score",
-        "pairwise_rank": "pairwise_reranker_score",
-        "feature_calibrator_rank": "feature_calibrator_score",
     }
+    if include_aux_rerankers:
+        score_keys.update(
+            {
+                "prototype_rank": "prototype_reranker_score",
+                "pairwise_rank": "pairwise_reranker_score",
+                "feature_calibrator_rank": "feature_calibrator_score",
+            }
+        )
     for profile_key, score_attr in score_keys.items():
         for candidate_id, normalized_rank in _normalized_rank_map(candidates, score_attr).items():
             profiles[candidate_id][profile_key] = normalized_rank

@@ -46,6 +46,7 @@ def evaluate_role_pack(
     top_k: int,
     cross_encoder_top_k: int,
     model_cache_dir: str | None,
+    disable_aux_rerankers: bool = False,
 ) -> dict[str, Any]:
     override = load_config_file(role_pack.config_path)
     spec = parse_jd(role_pack.jd_path, override=override)
@@ -61,6 +62,7 @@ def evaluate_role_pack(
         spec=spec,
         model_cache_dir=model_cache_dir,
         cross_encoder_top_k=cross_encoder_top_k,
+        disable_aux_rerankers=disable_aux_rerankers,
     )
     summary = summarize_role_results(spec, reranked, top_k=top_k)
     return {
