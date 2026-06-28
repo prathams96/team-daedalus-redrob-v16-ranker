@@ -18,6 +18,7 @@ from src.jd_parser import parse_jd  # noqa: E402
 from src.normalizer import normalize_candidate  # noqa: E402
 from src.reasoning import generate_reasoning  # noqa: E402
 from src.scoring import compute_shortlist_refinement_score, compute_stage_a_score  # noqa: E402
+from src.submission import sort_final_candidates  # noqa: E402
 from src.types import ScoredCandidate  # noqa: E402
 
 
@@ -74,6 +75,160 @@ class PipelineTests(unittest.TestCase):
         self.assertGreater(retrieval_features.cluster_delivery_score, llm_features.cluster_delivery_score)
         self.assertGreater(retrieval_features.history_cluster_support_score, llm_features.history_cluster_support_score)
         self.assertGreater(compute_stage_a_score(retrieval_features, self.spec), compute_stage_a_score(llm_features, self.spec))
+
+    def test_outreach_readiness_gate_flags_ineligible_profiles(self) -> None:
+        active_verified_interested = build_feature_vector(
+            normalize_candidate(_make_candidate(
+                candidate_id="CAND_1000003",
+                title="Recommendation Systems Engineer",
+                company="Swiggy",
+                industry="Software",
+                years=6.5,
+                skills=["Python", "Embeddings", "FAISS", "Recommendation Systems"],
+                history_description="Built retrieval, ranking, and recommendation systems in production.",
+                open_to_work=False,
+                response_rate=0.30,
+                last_active="2026-05-15",
+                notice=30,
+                applications_submitted_30d=4,
+                verified_email=True,
+                verified_phone=True,
+                linkedin_connected=False,
+            )),
+            self.spec,
+            dt.date(2026, 6, 21),
+        )
+        inactive = build_feature_vector(
+            normalize_candidate(_make_candidate(
+                candidate_id="CAND_1000004",
+                title="Recommendation Systems Engineer",
+                company="Swiggy",
+                industry="Software",
+                years=6.5,
+                skills=["Python", "Embeddings", "FAISS", "Recommendation Systems"],
+                history_description="Built retrieval, ranking, and recommendation systems in production.",
+                open_to_work=True,
+                response_rate=0.80,
+                last_active="2025-11-01",
+                notice=30,
+            )),
+            self.spec,
+            dt.date(2026, 6, 21),
+        )
+        unverified = build_feature_vector(
+            normalize_candidate(_make_candidate(
+                candidate_id="CAND_1000005",
+                title="Recommendation Systems Engineer",
+                company="Swiggy",
+                industry="Software",
+                years=6.5,
+                skills=["Python", "Embeddings", "FAISS", "Recommendation Systems"],
+                history_description="Built retrieval, ranking, and recommendation systems in production.",
+                open_to_work=True,
+                response_rate=0.80,
+                last_active="2026-06-01",
+                notice=30,
+                verified_email=True,
+                verified_phone=False,
+                linkedin_connected=False,
+            )),
+            self.spec,
+            dt.date(2026, 6, 21),
+        )
+        uninterested = build_feature_vector(
+            normalize_candidate(_make_candidate(
+                candidate_id="CAND_1000006",
+                title="Recommendation Systems Engineer",
+                company="Swiggy",
+                industry="Software",
+                years=6.5,
+                skills=["Python", "Embeddings", "FAISS", "Recommendation Systems"],
+                history_description="Built retrieval, ranking, and recommendation systems in production.",
+                open_to_work=False,
+                response_rate=0.20,
+                last_active="2026-06-01",
+                notice=30,
+                applications_submitted_30d=0,
+                offer_acceptance_rate=-1,
+            )),
+            self.spec,
+            dt.date(2026, 6, 21),
+        )
+
+        self.assertTrue(active_verified_interested.is_outreach_eligible)
+        self.assertFalse(inactive.is_outreach_eligible)
+        self.assertFalse(inactive.is_active)
+        self.assertFalse(unverified.is_outreach_eligible)
+        self.assertFalse(unverified.is_verified)
+        self.assertFalse(uninterested.is_outreach_eligible)
+        self.assertFalse(uninterested.is_interested)
+
+    def test_outreach_gate_suppresses_risky_candidates_without_replacing_technical_ordering(self) -> None:
+        strong_candidate = normalize_candidate(_make_candidate(
+            candidate_id="CAND_1000007",
+            title="Recommendation Systems Engineer",
+            company="Swiggy",
+            industry="Software",
+            years=6.5,
+            skills=["Python", "Embeddings", "FAISS", "Recommendation Systems", "Semantic Search"],
+            history_description="Built retrieval, ranking, vector search, and recommendation systems in production.",
+            open_to_work=False,
+            response_rate=0.50,
+            last_active="2026-06-01",
+            notice=30,
+            applications_submitted_30d=2,
+            verified_email=True,
+            verified_phone=True,
+            linkedin_connected=False,
+        ))
+        weaker_candidate = normalize_candidate(_make_candidate(
+            candidate_id="CAND_1000008",
+            title="ML Engineer",
+            company="ProdCo",
+            industry="Software",
+            years=6.0,
+            skills=["Python", "LLMs", "RAG"],
+            history_description="Built LLM workflows and backend services for internal support tooling.",
+            open_to_work=True,
+            response_rate=0.90,
+            last_active="2026-06-10",
+            notice=30,
+            applications_submitted_30d=8,
+            offer_acceptance_rate=0.80,
+            verified_email=True,
+            verified_phone=True,
+            linkedin_connected=True,
+        ))
+        risky_strong_candidate = normalize_candidate(_make_candidate(
+            candidate_id="CAND_1000009",
+            title="Recommendation Systems Engineer",
+            company="Swiggy",
+            industry="Software",
+            years=6.5,
+            skills=["Python", "Embeddings", "FAISS", "Recommendation Systems", "Semantic Search"],
+            history_description="Built retrieval, ranking, vector search, and recommendation systems in production.",
+            open_to_work=True,
+            response_rate=0.90,
+            last_active="2025-10-01",
+            notice=30,
+        ))
+
+        strong_scored = _make_scored(strong_candidate, self.spec, dt.date(2026, 6, 21))
+        weaker_scored = _make_scored(weaker_candidate, self.spec, dt.date(2026, 6, 21))
+        risky_scored = _make_scored(risky_strong_candidate, self.spec, dt.date(2026, 6, 21))
+        strong_scored.final_score = 0.90
+        weaker_scored.final_score = 0.70
+        risky_scored.final_score = 0.95
+        ordered = sort_final_candidates([weaker_scored, risky_scored, strong_scored])
+
+        self.assertTrue(strong_scored.features.is_outreach_eligible)
+        self.assertTrue(weaker_scored.features.is_outreach_eligible)
+        self.assertFalse(risky_scored.features.is_outreach_eligible)
+        self.assertEqual([candidate.candidate_id for candidate in ordered], [
+            strong_scored.candidate_id,
+            weaker_scored.candidate_id,
+            risky_scored.candidate_id,
+        ])
 
     def test_reasoning_uses_grounded_facts(self) -> None:
         candidate = normalize_candidate(self.sample_candidates[0])
@@ -163,6 +318,11 @@ def _make_candidate(
     response_rate: float,
     last_active: str,
     notice: int,
+    applications_submitted_30d: int = 4,
+    offer_acceptance_rate: float = 0.6,
+    verified_email: bool = True,
+    verified_phone: bool = True,
+    linkedin_connected: bool = True,
 ) -> dict:
     return {
         "candidate_id": candidate_id,
@@ -204,7 +364,7 @@ def _make_candidate(
             "last_active_date": last_active,
             "open_to_work_flag": open_to_work,
             "profile_views_received_30d": 20,
-            "applications_submitted_30d": 4,
+            "applications_submitted_30d": applications_submitted_30d,
             "recruiter_response_rate": response_rate,
             "avg_response_time_hours": 12,
             "skill_assessment_scores": {"Python": 88},
@@ -218,12 +378,34 @@ def _make_candidate(
             "search_appearance_30d": 25,
             "saved_by_recruiters_30d": 6,
             "interview_completion_rate": 0.9,
-            "offer_acceptance_rate": 0.6,
-            "verified_email": True,
-            "verified_phone": True,
-            "linkedin_connected": True,
+            "offer_acceptance_rate": offer_acceptance_rate,
+            "verified_email": verified_email,
+            "verified_phone": verified_phone,
+            "linkedin_connected": linkedin_connected,
         },
     }
+
+
+def _make_scored(candidate, spec, reference_date: dt.date) -> ScoredCandidate:
+    features = build_feature_vector(candidate, spec, reference_date)
+    stage_a_score = compute_stage_a_score(features, spec)
+    return ScoredCandidate(
+        candidate_id=candidate.candidate_id,
+        normalized_candidate=candidate,
+        features=features,
+        stage_a_score=stage_a_score,
+        semantic_score=0.0,
+        cross_encoder_score=0.0,
+        prototype_reranker_score=0.0,
+        pairwise_reranker_score=0.0,
+        feature_calibrator_score=0.0,
+        auxiliary_gate_score=1.0,
+        shortlist_refinement_score=compute_shortlist_refinement_score(features, spec),
+        behavior_multiplier=features.behavior_multiplier,
+        risk_penalty=features.risk_penalty,
+        final_score=stage_a_score,
+        reasoning_facts=features.evidence.copy(),
+    )
 
 
 if __name__ == "__main__":

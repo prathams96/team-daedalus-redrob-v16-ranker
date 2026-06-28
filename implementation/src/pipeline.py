@@ -17,7 +17,7 @@ from src.pairwise_reranker import PairwisePreferenceReranker
 from src.prototype_reranker import PrototypeLatentReranker
 from src.scoring import compute_shortlist_refinement_score, compute_stage_a_score
 from src.semantic import HybridSemanticReranker
-from src.submission import validate_submission_csv, write_submission
+from src.submission import sort_final_candidates, validate_submission_csv, write_submission
 from src.text_utils import clamp
 from src.types import RoleSpec, ScoredCandidate
 
@@ -62,7 +62,7 @@ def main() -> None:
         cross_encoder_top_k=args.cross_encoder_top_k,
         disable_aux_rerankers=args.disable_aux_rerankers,
     )
-    write_submission(args.out, reranked[:100])
+    write_submission(args.out, sort_final_candidates(reranked)[:100])
     errors = validate_submission_csv(args.validator, args.out)
     if errors:
         raise SystemExit("Submission validation failed:\n- " + "\n- ".join(errors))
@@ -205,7 +205,7 @@ def rerank_shortlist(
             pairwise_scale=pairwise_scale,
             feature_calibrator_scale=feature_calibrator_scale,
         )
-    return sorted(prelim_sorted, key=lambda row: (-round(row.final_score, 8), row.candidate_id))
+    return sort_final_candidates(prelim_sorted)
 
 
 def _normalized_stage_b_score(

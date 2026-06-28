@@ -9,7 +9,15 @@ from src.types import ScoredCandidate
 
 
 def sort_final_candidates(candidates: list[ScoredCandidate]) -> list[ScoredCandidate]:
-    return sorted(candidates, key=lambda c: (-round(c.final_score, 8), c.candidate_id))
+    return sorted(
+        candidates,
+        key=lambda c: (
+            not c.features.is_outreach_eligible,
+            -round(c.final_score, 8),
+            -round(c.features.outreach_readiness_score, 4),
+            c.candidate_id,
+        ),
+    )
 
 
 def write_submission(out_path: str, candidates: list[ScoredCandidate]) -> None:

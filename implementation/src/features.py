@@ -201,6 +201,30 @@ def _generic_title_specificity_score(title_text: str, target_titles: list[str], 
     return 0.0
 
 
+def _application_intent_score(applications_submitted_30d: float) -> float:
+    if applications_submitted_30d <= 0:
+        return 0.0
+    if applications_submitted_30d == 1:
+        return 0.50
+    if applications_submitted_30d <= 8:
+        return 1.0
+    if applications_submitted_30d <= 12:
+        return 0.85
+    return 0.65
+
+
+def _offer_closeability_score(offer_acceptance_rate: float) -> float:
+    if offer_acceptance_rate < 0:
+        return 0.50
+    if offer_acceptance_rate < 0.20:
+        return 0.20
+    if offer_acceptance_rate < 0.35:
+        return 0.45
+    if offer_acceptance_rate < 0.60:
+        return 0.75
+    return 1.0
+
+
 def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, reference_date: dt.date) -> FeatureVector:
     title_text = candidate.current_title_norm
     skills_text = " ".join(candidate.skills_norm)
@@ -358,10 +382,52 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
     interview_completion_rate = float(candidate.behavioral_signals.get("interview_completion_rate") or 0.0)
     willing_to_relocate = bool(candidate.behavioral_signals.get("willing_to_relocate"))
     preferred_work_mode = normalize_text(str(candidate.behavioral_signals.get("preferred_work_mode") or ""))
+    applications_submitted_30d = float(candidate.behavioral_signals.get("applications_submitted_30d") or 0.0)
+    offer_acceptance_rate = float(candidate.behavioral_signals.get("offer_acceptance_rate", -1) or -1.0)
+    verified_email = bool(candidate.behavioral_signals.get("verified_email"))
+    verified_phone = bool(candidate.behavioral_signals.get("verified_phone"))
+    linkedin_connected = bool(candidate.behavioral_signals.get("linkedin_connected"))
     last_active_days = days_since(candidate.behavioral_signals.get("last_active_date"), reference_date)
     last_active_score = 0.5
     if last_active_days is not None:
         last_active_score = clamp(1.0 - (last_active_days / 180.0), 0.0, 1.0)
+    is_active = last_active_days is not None and last_active_days <= 120
+    active_confidence = 0.0
+    if last_active_days is not None:
+        active_confidence = 1.0 if last_active_days <= 60 else (0.65 if last_active_days <= 120 else 0.0)
+
+    application_intent_score = _application_intent_score(applications_submitted_30d)
+    offer_closeability_score = _offer_closeability_score(offer_acceptance_rate)
+    is_verified = verified_email and (verified_phone or linkedin_connected)
+    identity_trust_score = clamp(
+        0.45 * (1.0 if verified_email else 0.0)
+        + 0.35 * (1.0 if verified_phone else 0.0)
+        + 0.20 * (1.0 if linkedin_connected else 0.0),
+        0.0,
+        1.0,
+    )
+    has_positive_offer_signal = offer_acceptance_rate >= 0.35
+    is_interested = (
+        open_to_work
+        or applications_submitted_30d >= 2
+        or recruiter_response_rate >= 0.45
+        or has_positive_offer_signal
+    )
+    interest_score = max(
+        1.0 if open_to_work else 0.0,
+        application_intent_score,
+        clamp(recruiter_response_rate / 0.65, 0.0, 1.0),
+        offer_closeability_score if offer_acceptance_rate >= 0 else 0.50,
+    )
+    outreach_readiness_score = clamp(
+        0.38 * active_confidence
+        + 0.34 * interest_score
+        + 0.20 * identity_trust_score
+        + 0.08 * offer_closeability_score,
+        0.0,
+        1.0,
+    )
+    is_outreach_eligible = is_active and is_verified and is_interested
 
     relocation_fit = 1.0
     preferred_cities = [normalize_text(city) for city in spec.location_policy.get("preferred_cities", [])]
@@ -383,6 +449,7 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
         + 0.08 * relocation_fit
     )
     availability_score *= work_mode_bonus
+    availability_score = 0.90 * availability_score + 0.10 * outreach_readiness_score
 
     behavior_multiplier = spec.behavioral_policy.get("base_multiplier", 1.0)
     behavior_multiplier += (availability_score - 0.5) * 0.28
@@ -493,6 +560,8 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
         positives.append(f"{candidate.years_of_experience:.1f} years of experience")
     if availability_score >= 0.72:
         positives.append("strong current hiring availability signals")
+    if is_outreach_eligible:
+        positives.append("passes outreach readiness gate")
 
     if consulting_penalty:
         concerns.append("career is weighted toward IT services / consulting")
@@ -502,8 +571,16 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
         concerns.append(f"long notice period ({int(notice_days)} days)")
     if recruiter_response_rate <= 0.20:
         concerns.append("low recruiter response rate")
-    if last_active_days is not None and last_active_days >= 120:
+    if last_active_days is not None and last_active_days > 120:
         concerns.append("stale recent activity")
+    if not is_active:
+        concerns.append("not recently active enough for outreach")
+    if not is_verified:
+        concerns.append("identity/contact verification is incomplete")
+    if not is_interested:
+        concerns.append("interest signals are too weak for outreach")
+    if applications_submitted_30d > 12 and recruiter_response_rate < 0.30 and offer_acceptance_rate >= 0 and offer_acceptance_rate < 0.20:
+        concerns.append("high application volume pairs with weak response/closeability signals")
     if retrieval_without_ir:
         concerns.append("background leans toward CV/speech without enough IR/search evidence")
     if contains_any(title_text, JUNIORITY_PENALTY_HINTS):
@@ -542,6 +619,11 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
         systems_depth_score=systems_depth_score,
         career_quality_score=clamp(career_quality_score, 0.0, 1.0),
         availability_score=clamp(availability_score, 0.0, 1.0),
+        outreach_readiness_score=outreach_readiness_score,
+        is_outreach_eligible=is_outreach_eligible,
+        is_active=is_active,
+        is_verified=is_verified,
+        is_interested=is_interested,
         behavior_multiplier=behavior_multiplier,
         risk_penalty=total_risk_penalty,
         title_match=title_match,
@@ -575,6 +657,11 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
             "industry": candidate.current_industry,
             "years_of_experience": candidate.years_of_experience,
             "availability_score": round(availability_score, 4),
+            "outreach_readiness_score": round(outreach_readiness_score, 4),
+            "is_outreach_eligible": is_outreach_eligible,
+            "is_active": is_active,
+            "is_verified": is_verified,
+            "is_interested": is_interested,
             "retrieval_strength": round(retrieval_strength, 4),
             "production_retrieval_score": round(production_retrieval_score, 4),
             "recruiter_domain_score": round(recruiter_domain_score, 4),
@@ -600,6 +687,19 @@ def build_feature_vector(candidate: NormalizedCandidate, spec: RoleSpec, referen
                 "last_active_days": last_active_days,
                 "notice_period_days": notice_days,
                 "interview_completion_rate": interview_completion_rate,
+                "applications_submitted_30d": applications_submitted_30d,
+                "application_intent_score": round(application_intent_score, 4),
+                "offer_acceptance_rate": offer_acceptance_rate,
+                "offer_closeability_score": round(offer_closeability_score, 4),
+                "verified_email": verified_email,
+                "verified_phone": verified_phone,
+                "linkedin_connected": linkedin_connected,
+                "identity_trust_score": round(identity_trust_score, 4),
+                "outreach_readiness_score": round(outreach_readiness_score, 4),
+                "is_outreach_eligible": is_outreach_eligible,
+                "is_active": is_active,
+                "is_verified": is_verified,
+                "is_interested": is_interested,
             },
         },
     )

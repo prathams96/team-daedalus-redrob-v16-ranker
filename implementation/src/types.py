@@ -63,6 +63,11 @@ class FeatureVector:
     systems_depth_score: float
     career_quality_score: float
     availability_score: float
+    outreach_readiness_score: float
+    is_outreach_eligible: bool
+    is_active: bool
+    is_verified: bool
+    is_interested: bool
     behavior_multiplier: float
     risk_penalty: float
     title_match: float
