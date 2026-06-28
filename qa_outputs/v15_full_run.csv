@@ -1,0 +1,101 @@
+candidate_id,rank,score,reasoning
+CAND_0046064,1,0.816387,Senior NLP Engineer appears to be a strong match because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0086022,2,0.787312,Senior Applied Scientist appears to be a strong match because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0011687,3,0.747886,Senior NLP Engineer appears to be a strong match because of clear retrieval/search/recommendation evidence. Current title aligns with the role (Senior NLP Engineer).
+CAND_0018499,4,0.738545,Senior Machine Learning Engineer appears to be a strong match because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0081846,5,0.736251,Lead AI Engineer appears to be a strong match because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0088025,6,0.724850,Staff Machine Learning Engineer appears to be a strong match because of search/vector infrastructure exposure. Ranking or evaluation-system evidence while keeping in mind long notice period (90 days).
+CAND_0046525,7,0.720761,Senior Machine Learning Engineer appears to be a strong match because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0077337,8,0.718987,Staff Machine Learning Engineer appears to be a strong match because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0055905,9,0.716111,Senior Machine Learning Engineer appears to be a strong match because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0079387,10,0.707172,AI Engineer appears to be a strong match because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0027691,11,0.669803,NLP Engineer shows solid fit through clear retrieval/search/recommendation evidence. Current title aligns with the role (NLP Engineer).
+CAND_0039754,12,0.668565,Senior Applied Scientist shows solid fit through clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0061265,13,0.664437,Recommendation Systems Engineer shows solid fit through clear retrieval/search/recommendation evidence. Current title aligns with the role (Recommendation Systems Engineer) One watchout is long notice period (120 days).
+CAND_0093912,14,0.662440,Senior Data Scientist shows solid fit through clear retrieval/search/recommendation evidence. Current title aligns with the role (Senior Data Scientist).
+CAND_0080766,15,0.658429,Staff Machine Learning Engineer shows solid fit through clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0036184,16,0.649610,Recommendation Systems Engineer shows solid fit through clear retrieval/search/recommendation evidence. Current title aligns with the role (Recommendation Systems Engineer).
+CAND_0060054,17,0.640542,AI Engineer shows solid fit through clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0007412,18,0.637811,Applied ML Engineer shows solid fit through clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence One watchout is long notice period (120 days).
+CAND_0071974,19,0.633759,Senior AI Engineer shows solid fit through clear retrieval/search/recommendation evidence. Current title aligns with the role (Senior AI Engineer).
+CAND_0005260,20,0.630513,Senior NLP Engineer shows solid fit through clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0011162,21,0.628789,Recommendation Systems Engineer shows solid fit through clear retrieval/search/recommendation evidence. Current title aligns with the role (Recommendation Systems Engineer) One watchout is long notice period (90 days).
+CAND_0002025,22,0.622796,Senior AI Engineer shows solid fit through search/vector infrastructure exposure. Current title aligns with the role (Senior AI Engineer).
+CAND_0083307,23,0.614701,Search Engineer shows solid fit through clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence One watchout is long notice period (120 days).
+CAND_0044222,24,0.614697,AI Engineer shows solid fit through clear retrieval/search/recommendation evidence. Current title aligns with the role (AI Engineer).
+CAND_0041568,25,0.613007,Search Engineer shows solid fit through clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence One watchout is long notice period (90 days).
+CAND_0057563,26,0.607283,NLP Engineer shows solid fit through clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0000031,27,0.606927,Recommendation Systems Engineer shows solid fit through clear retrieval/search/recommendation evidence. Current title aligns with the role (Recommendation Systems Engineer).
+CAND_0055992,28,0.606620,AI Engineer shows solid fit through clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0044855,29,0.599066,Senior Data Scientist shows solid fit through clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0041669,30,0.598581,Recommendation Systems Engineer shows solid fit through clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0008425,31,0.595362,Senior NLP Engineer shows solid fit through clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence One watchout is long notice period (90 days).
+CAND_0075249,32,0.595334,Applied ML Engineer shows solid fit through clear retrieval/search/recommendation evidence. Current title aligns with the role (Applied ML Engineer).
+CAND_0077285,33,0.594678,Recommendation Systems Engineer shows solid fit through clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0051292,34,0.593353,Applied ML Engineer shows solid fit through clear retrieval/search/recommendation evidence. Current title aligns with the role (Applied ML Engineer).
+CAND_0050876,35,0.590100,Applied ML Engineer shows solid fit through clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence One watchout is long notice period (90 days).
+CAND_0006557,36,0.589616,NLP Engineer shows solid fit through clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence One watchout is long notice period (120 days).
+CAND_0017960,37,0.588103,Recommendation Systems Engineer shows solid fit through clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0068811,38,0.587867,Applied ML Engineer shows solid fit through clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0026532,39,0.587319,Recommendation Systems Engineer shows solid fit through clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence One watchout is long notice period (90 days).
+CAND_0093547,40,0.587212,Senior Machine Learning Engineer shows solid fit through clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence One watchout is years of experience sit below the preferred seniority band.
+CAND_0028793,41,0.582881,Search Engineer shows solid fit through clear retrieval/search/recommendation evidence. Current title aligns with the role (Search Engineer) One watchout is long notice period (120 days).
+CAND_0094759,42,0.580826,Lead AI Engineer shows solid fit through clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence One watchout is low recruiter response rate.
+CAND_0030953,43,0.580558,Search Engineer shows solid fit through clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0044883,44,0.580045,AI Engineer shows solid fit through clear retrieval/search/recommendation evidence. Current title aligns with the role (AI Engineer) One watchout is long notice period (90 days).
+CAND_0070398,45,0.579826,Machine Learning Engineer shows solid fit through clear retrieval/search/recommendation evidence. Current title aligns with the role (Machine Learning Engineer) One watchout is long notice period (120 days).
+CAND_0092278,46,0.578521,Senior NLP Engineer shows solid fit through clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence One watchout is long notice period (90 days).
+CAND_0066376,47,0.577793,Applied ML Engineer shows solid fit through clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence One watchout is long notice period (90 days).
+CAND_0078492,48,0.576763,Recommendation Systems Engineer shows solid fit through clear retrieval/search/recommendation evidence. Current title aligns with the role (Recommendation Systems Engineer).
+CAND_0074225,49,0.571679,Machine Learning Engineer shows solid fit through clear retrieval/search/recommendation evidence. Current title aligns with the role (Machine Learning Engineer) One watchout is long notice period (120 days).
+CAND_0064326,50,0.567437,Search Engineer shows solid fit through clear retrieval/search/recommendation evidence. Current title aligns with the role (Search Engineer).
+CAND_0013613,51,0.565814,Machine Learning Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence The main concern is years of experience sit below the preferred seniority band.
+CAND_0061655,52,0.565776,Machine Learning Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence The main concern is years of experience sit below the preferred seniority band.
+CAND_0081686,53,0.565494,Search Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Current title aligns with the role (Search Engineer).
+CAND_0030827,54,0.564163,Senior Data Scientist stays in the shortlist because of clear retrieval/search/recommendation evidence. Current title aligns with the role (Senior Data Scientist) The main concern is long notice period (120 days).
+CAND_0086151,55,0.562928,Recommendation Systems Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence The main concern is long notice period (120 days).
+CAND_0098846,56,0.562806,AI Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0050454,57,0.561894,AI Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Current title aligns with the role (AI Engineer).
+CAND_0043228,58,0.561867,Applied ML Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Current title aligns with the role (Applied ML Engineer).
+CAND_0054394,59,0.560300,Recommendation Systems Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Current title aligns with the role (Recommendation Systems Engineer) The main concern is years of experience sit below the preferred seniority band.
+CAND_0039383,60,0.560255,Applied ML Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Current title aligns with the role (Applied ML Engineer) The main concern is long notice period (90 days).
+CAND_0042100,61,0.559498,Machine Learning Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Current title aligns with the role (Machine Learning Engineer) The main concern is long notice period (90 days).
+CAND_0018549,62,0.558291,Recommendation Systems Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0075574,63,0.557256,Machine Learning Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Current title aligns with the role (Machine Learning Engineer).
+CAND_0096142,64,0.554485,Applied ML Engineer stays in the shortlist because of search/vector infrastructure exposure. Current title aligns with the role (Applied ML Engineer) The main concern is long notice period (120 days).
+CAND_0014440,65,0.552706,Recommendation Systems Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Current title aligns with the role (Recommendation Systems Engineer).
+CAND_0037980,66,0.551062,Senior Applied Scientist stays in the shortlist because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0027801,67,0.550728,NLP Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Current title aligns with the role (NLP Engineer) The main concern is long notice period (120 days).
+CAND_0040117,68,0.549765,Recommendation Systems Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0030348,69,0.546009,Machine Learning Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence The main concern is years of experience sit below the preferred seniority band.
+CAND_0053695,70,0.544429,Recommendation Systems Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Current title aligns with the role (Recommendation Systems Engineer).
+CAND_0091909,71,0.544149,Machine Learning Engineer stays in the shortlist because of search/vector infrastructure exposure. Ranking or evaluation-system evidence.
+CAND_0005649,72,0.543779,Senior Data Scientist stays in the shortlist because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence The main concern is long notice period (90 days).
+CAND_0010685,73,0.540234,NLP Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Current title aligns with the role (NLP Engineer).
+CAND_0041611,74,0.538583,Staff Machine Learning Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence The main concern is low recruiter response rate.
+CAND_0001610,75,0.531987,Machine Learning Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Current title aligns with the role (Machine Learning Engineer) The main concern is long notice period (90 days).
+CAND_0041610,76,0.530692,Recommendation Systems Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Current title aligns with the role (Recommendation Systems Engineer).
+CAND_0018722,77,0.528432,Recommendation Systems Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Current title aligns with the role (Recommendation Systems Engineer) The main concern is long notice period (90 days).
+CAND_0062247,78,0.528068,AI Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Current title aligns with the role (AI Engineer).
+CAND_0095619,79,0.527296,NLP Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Current title aligns with the role (NLP Engineer).
+CAND_0024466,80,0.526060,Search Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence The main concern is long notice period (120 days).
+CAND_0052335,81,0.525103,Applied ML Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0099806,82,0.523985,AI Engineer stays in the shortlist because of search/vector infrastructure exposure. Current title aligns with the role (AI Engineer) The main concern is years of experience sit below the preferred seniority band.
+CAND_0065878,83,0.523903,Senior Data Scientist stays in the shortlist because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0076163,84,0.519239,NLP Engineer stays in the shortlist because of search/vector infrastructure exposure. Current title aligns with the role (NLP Engineer).
+CAND_0084819,85,0.516808,Search Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Current title aligns with the role (Search Engineer) The main concern is long notice period (120 days).
+CAND_0047721,86,0.514082,Senior Data Scientist stays in the shortlist because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence The main concern is long notice period (90 days).
+CAND_0070485,87,0.512468,Search Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Current title aligns with the role (Search Engineer) The main concern is long notice period (120 days).
+CAND_0010149,88,0.511811,ML Engineer stays in the shortlist because of ranking or evaluation-system evidence. Current title aligns with the role (ML Engineer) The main concern is long notice period (90 days).
+CAND_0016659,89,0.506968,ML Engineer stays in the shortlist because of search/vector infrastructure exposure. Current title aligns with the role (ML Engineer) The main concern is years of experience sit below the preferred seniority band.
+CAND_0054123,90,0.504006,Applied ML Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Current title aligns with the role (Applied ML Engineer) The main concern is years of experience sit below the preferred seniority band.
+CAND_0081053,91,0.502464,NLP Engineer stays in the shortlist because of search/vector infrastructure exposure. Current title aligns with the role (NLP Engineer) The main concern is long notice period (90 days).
+CAND_0030031,92,0.499821,AI Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Current title aligns with the role (AI Engineer).
+CAND_0010770,93,0.498139,Recommendation Systems Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Current title aligns with the role (Recommendation Systems Engineer).
+CAND_0076251,94,0.496201,Search Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Current title aligns with the role (Search Engineer).
+CAND_0096172,95,0.495940,NLP Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence.
+CAND_0010603,96,0.494034,ML Engineer stays in the shortlist because of current title aligns with the role (ML Engineer). 5.3 years of experience The main concern is long notice period (90 days).
+CAND_0078002,97,0.493218,Machine Learning Engineer stays in the shortlist because of current title aligns with the role (Machine Learning Engineer). 6.3 years of experience.
+CAND_0036863,98,0.492805,Senior Data Scientist stays in the shortlist because of clear retrieval/search/recommendation evidence. Current title aligns with the role (Senior Data Scientist) The main concern is years of experience sit below the preferred seniority band.
+CAND_0033861,99,0.491201,Senior NLP Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence The main concern is low recruiter response rate.
+CAND_0012957,100,0.490893,Search Engineer stays in the shortlist because of clear retrieval/search/recommendation evidence. Ranking or evaluation-system evidence The main concern is long notice period (120 days).
