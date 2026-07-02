@@ -40,7 +40,7 @@ Validate the generated CSV:
 python3 validate_submission.py team_daedalus.csv
 ```
 
-This command was tested on a local Apple Silicon macOS machine with 16 GB RAM and completed the full 100k-candidate run in about 2 minutes 44 seconds.
+This command was tested on a local Apple Silicon macOS machine (M4 Air) with 16 GB RAM and completed the full 100k-candidate run in about 2 minutes 44 seconds.
 
 ## Method Summary
 
