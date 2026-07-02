@@ -1,8 +1,56 @@
-Redrob Hackathon — Participant Bundle
+# Team Daedalus Redrob V16 Ranker
 
-Welcome to the Intelligent Candidate Discovery & Ranking Challenge.
+This repository contains Team Daedalus's V16 submission package for the India Runs / Redrob Intelligent Candidate Discovery & Ranking Challenge.
 
-Implementation note: the V1 AI Engineer ranker built in this workspace lives under [implementation/README.md](implementation/README.md).
+The submitted system is a deterministic, CPU-only candidate ranker for the released Senior AI Engineer job description. It does not call hosted LLMs, embedding APIs, or any network service during ranking.
+
+The final CSV included for portal upload is:
+
+```text
+team_daedalus.csv
+```
+
+Implementation details live under [implementation/README.md](implementation/README.md).
+
+## Submission Reproduction
+
+The Stage 3 reproduction command is intentionally a single explicit command. It expects the released `candidates.jsonl` file at the repository root, runs locally on CPU, and disables transformer model discovery so the result does not depend on network access or hidden local model caches:
+
+```bash
+REDROB_DISABLE_TRANSFORMERS=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 python3 implementation/run_ranker.py --candidates ./candidates.jsonl --jd ./job_description.md --out ./team_daedalus.csv --config ./implementation/configs/redrob_senior_ai_engineer.yaml --reference-date 2026-07-02
+```
+
+Install dependencies before running the full ranker:
+
+```bash
+python3 -m pip install -r implementation/requirements.txt
+```
+
+Validate the generated CSV before upload:
+
+```bash
+python3 validate_submission.py team_daedalus.csv
+```
+
+The full released candidate pool is intentionally not committed because it is a large challenge artifact. Place `candidates.jsonl` in the repository root before running the reproduction command.
+
+## Sandbox
+
+The small-sample sandbox lives in [sandbox/](sandbox/). It creates a deterministic 100-candidate JSONL sample and calls the same `implementation/run_ranker.py` flow:
+
+```bash
+python3 -m pip install -r sandbox/requirements.txt
+python3 sandbox/run_sandbox.py
+```
+
+Docker sandbox recipe:
+
+```bash
+docker build -f sandbox/Dockerfile -t redrob-ranker-sandbox .
+docker run --rm redrob-ranker-sandbox
+```
+
+The Docker recipe is the public sandbox/demo path for this repository. The public metadata file uses privacy-safe contact placeholders; provide the real contact details directly in the Redrob portal.
 
  
 

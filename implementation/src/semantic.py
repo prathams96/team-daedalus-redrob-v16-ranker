@@ -54,6 +54,9 @@ class HybridSemanticReranker:
             self.vectorizer = tfidf(ngram_range=(1, 2), min_df=1, max_features=5000)
             self.cosine_similarity = cosine_similarity
 
+        if os.environ.get("REDROB_DISABLE_TRANSFORMERS") == "1":
+            return
+
         try:
             from sentence_transformers import SentenceTransformer  # type: ignore
 

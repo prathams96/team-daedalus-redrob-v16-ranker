@@ -33,6 +33,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--debug-topk", default="", help="Optional path to write shortlist debug JSON")
     parser.add_argument("--model-cache-dir", default="", help="Optional local model cache directory")
     parser.add_argument(
+        "--reference-date",
+        default="2026-07-02",
+        help="ISO date used for recency features; fixed by default so submission reproduction is deterministic",
+    )
+    parser.add_argument(
         "--disable-aux-rerankers",
         action="store_true",
         help="Skip pseudo-label prototype, pairwise, and feature-calibrator rerankers for ablation runs",
@@ -53,6 +58,7 @@ def main() -> None:
         candidates_path=args.candidates,
         spec=spec,
         shortlist_k=args.shortlist_k,
+        reference_date=dt.date.fromisoformat(args.reference_date),
     )
     reranked = rerank_shortlist(
         candidates=candidates,
@@ -71,8 +77,14 @@ def main() -> None:
     print(f"Wrote valid submission to {args.out}")
 
 
-def shortlist_candidates(candidates_path: str, spec: RoleSpec, shortlist_k: int) -> list[ScoredCandidate]:
-    reference_date = dt.date.today()
+def shortlist_candidates(
+    candidates_path: str,
+    spec: RoleSpec,
+    shortlist_k: int,
+    reference_date: dt.date | None = None,
+) -> list[ScoredCandidate]:
+    if reference_date is None:
+        reference_date = dt.date.fromisoformat("2026-07-02")
     heap: list[tuple[float, str, ScoredCandidate]] = []
     with open(candidates_path, "r", encoding="utf-8") as handle:
         for line in handle:

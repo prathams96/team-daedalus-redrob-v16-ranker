@@ -1,0 +1,54 @@
+# Redrob Hackathon — Submission Metadata
+
+team_name: "Team Daedalus"
+
+primary_contact:
+  name: "Provided privately in portal"
+  email: "Provided privately in portal"
+  phone: "Provided privately in portal"
+
+team_members:
+  - name: "Provided privately in portal"
+    email: "Provided privately in portal"
+    role: "Team Daedalus participant"
+
+github_repo: "https://github.com/prathams96/team-daedalus-redrob-v16-ranker"
+sandbox_link: "Docker recipe in README: docker build -f sandbox/Dockerfile -t redrob-ranker-sandbox . && docker run --rm redrob-ranker-sandbox"
+reproduce_command: "REDROB_DISABLE_TRANSFORMERS=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 python3 implementation/run_ranker.py --candidates ./candidates.jsonl --jd ./job_description.md --out ./team_daedalus.csv --config ./implementation/configs/redrob_senior_ai_engineer.yaml --reference-date 2026-07-02"
+
+compute:
+  platform: "Local Apple Silicon macOS workstation"
+  cpu_cores: 10
+  ram_gb: 16
+  python_version: "3.14.5"
+  os: "macOS Darwin 25.4.0 arm64"
+  uses_gpu_for_inference: false
+  has_network_during_ranking: false
+  pre_computation_required: false
+  pre_computation_time_minutes: 0
+
+ai_tools_used:
+  - "ChatGPT"
+  - "Codex"
+
+ai_usage_summary: |
+  Used AI-assisted coding support to package, review, and document the ranker.
+  The ranking step is local, deterministic, CPU-only, and does not call hosted
+  LLM or embedding APIs.
+
+methodology_summary: |
+  CPU-only configurable ranker for the Senior AI Engineer role. The pipeline
+  parses the JD into a role spec, normalizes candidate profiles, scores hard-fit
+  signals such as retrieval/search relevance experience, production ML delivery,
+  title specificity, seniority, location, and outreach readiness, then reranks a
+  shortlist with local lexical/structured agreement signals. Reasoning strings
+  are generated from extracted candidate facts and rank-aware concerns. The
+  submitted reproduction command disables transformer model discovery so Stage 3
+  does not depend on network access or hidden local model caches.
+
+declarations:
+  read_submission_spec: true
+  code_is_original_work: true
+  no_collusion: true
+  honeypot_check_done: true
+  reproduction_tested: true

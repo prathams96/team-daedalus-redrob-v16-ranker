@@ -11,6 +11,7 @@ candidates.jsonl.gz
 
 # Local outputs
 team_*.csv
+!team_daedalus.csv
 /tmp/
 implementation/experiments/
 
