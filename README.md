@@ -70,4 +70,4 @@ docker run --rm redrob-ranker-sandbox
 
 ## Colab Demo
 
-Open `colab/redrob_ranker_colab_sandbox.ipynb` in Google Colab. The notebook clones this public repo directly, installs the minimal CPU-only dependencies, runs the small-sample sandbox, validates the CSV, and downloads the output. No zip upload is required.
+[Open in Google Colab](https://colab.research.google.com/drive/1NryAC990ZWUe1A4XgPFkAZ-t30wYcp0Z?usp=sharing). The notebook clones this public repo directly, installs the minimal CPU-only dependencies, runs the small-sample sandbox, validates the CSV, and downloads the output. No zip upload is required.
