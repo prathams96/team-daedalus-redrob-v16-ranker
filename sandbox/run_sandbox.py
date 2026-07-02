@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -37,15 +36,6 @@ def main() -> None:
     out_path = Path(args.out) if args.out else work_dir / "sandbox_submission.csv"
     write_sample_candidates(sample_path)
 
-    env = os.environ.copy()
-    env.update(
-        {
-            "HF_HUB_OFFLINE": "1",
-            "TRANSFORMERS_OFFLINE": "1",
-            "REDROB_DISABLE_TRANSFORMERS": "1",
-        }
-    )
-
     command = [
         sys.executable,
         str(ROOT / "implementation" / "run_ranker.py"),
@@ -59,12 +49,10 @@ def main() -> None:
         str(ROOT / "implementation" / "configs" / "redrob_senior_ai_engineer.yaml"),
         "--shortlist-k",
         "100",
-        "--cross-encoder-top-k",
-        "100",
     ]
     print("Running sandbox command:")
     print(" ".join(command))
-    subprocess.run(command, cwd=str(ROOT), env=env, check=True)
+    subprocess.run(command, cwd=str(ROOT), check=True)
     print(f"Sandbox output: {out_path}")
 
 

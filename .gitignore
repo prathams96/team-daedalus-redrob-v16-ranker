@@ -17,7 +17,6 @@ implementation/experiments/
 
 # Local Python/ML environment
 implementation/.venv/
-implementation/.model_cache/
 implementation/src/__pycache__/
 implementation/tests/__pycache__/
 

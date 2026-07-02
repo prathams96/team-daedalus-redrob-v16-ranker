@@ -91,7 +91,7 @@ class PrototypeLatentReranker:
                 + 0.22 * cluster_component
                 + 0.15 * engineering_component
                 + 0.15 * candidate.features.title_specificity_score
-                + 0.15 * candidate.cross_encoder_score
+                + 0.15 * candidate.agreement_score
                 + 0.10 * candidate.semantic_score,
                 0.0,
                 1.0,
@@ -137,7 +137,7 @@ class PrototypeLatentReranker:
             teacher = (
                 0.30 * normalized_stage_a
                 + 0.20 * candidate.semantic_score
-                + 0.16 * candidate.cross_encoder_score
+                + 0.16 * candidate.agreement_score
                 + 0.08 * candidate.shortlist_refinement_score
                 + 0.12 * retrieval_component
                 + 0.08 * cluster_component
@@ -165,7 +165,7 @@ class PrototypeLatentReranker:
                 teacher_score >= positive_cutoff
                 and support_signal >= 0.30
                 and features.risk_penalty <= 0.20
-                and max(candidate.semantic_score, candidate.cross_encoder_score) >= 0.28
+                and max(candidate.semantic_score, candidate.agreement_score) >= 0.28
             ):
                 positive_indices.append(idx)
                 continue

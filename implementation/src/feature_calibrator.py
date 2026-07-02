@@ -76,7 +76,7 @@ class FeatureCalibratedReranker:
             ensemble_support = max(
                 candidate.prototype_reranker_score,
                 candidate.pairwise_reranker_score,
-                candidate.cross_encoder_score,
+                candidate.agreement_score,
             )
             score = clamp(
                 0.56 * float(probability)
@@ -113,7 +113,7 @@ class FeatureCalibratedReranker:
             score = (
                 0.22 * normalized_stage_a
                 + 0.12 * candidate.semantic_score
-                + 0.10 * candidate.cross_encoder_score
+                + 0.10 * candidate.agreement_score
                 + 0.10 * candidate.prototype_reranker_score
                 + 0.10 * candidate.pairwise_reranker_score
                 + 0.10 * candidate.shortlist_refinement_score
@@ -149,7 +149,7 @@ class FeatureCalibratedReranker:
             retrieval_component = self._retrieval_component(candidate)
             support_signal = max(cluster_component, delivery_component, retrieval_component)
             ensemble_support = max(
-                candidate.cross_encoder_score,
+                candidate.agreement_score,
                 candidate.prototype_reranker_score,
                 candidate.pairwise_reranker_score,
             )
@@ -188,7 +188,7 @@ class FeatureCalibratedReranker:
         return [
             candidate.stage_a_score,
             candidate.semantic_score,
-            candidate.cross_encoder_score,
+            candidate.agreement_score,
             candidate.prototype_reranker_score,
             candidate.pairwise_reranker_score,
             candidate.shortlist_refinement_score,

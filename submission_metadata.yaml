@@ -14,7 +14,7 @@ team_members:
 
 github_repo: "https://github.com/prathams96/team-daedalus-redrob-v16-ranker"
 sandbox_link: "Docker recipe in README: docker build -f sandbox/Dockerfile -t redrob-ranker-sandbox . && docker run --rm redrob-ranker-sandbox"
-reproduce_command: "REDROB_DISABLE_TRANSFORMERS=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 python3 implementation/run_ranker.py --candidates ./candidates.jsonl --jd ./job_description.md --out ./team_daedalus.csv --config ./implementation/configs/redrob_senior_ai_engineer.yaml --reference-date 2026-07-02"
+reproduce_command: "python3 implementation/run_ranker.py --candidates ./candidates.jsonl --jd ./job_description.md --out ./team_daedalus.csv --config ./implementation/configs/redrob_senior_ai_engineer.yaml --reference-date 2026-07-02"
 
 compute:
   platform: "Local Apple Silicon macOS workstation"
@@ -43,8 +43,8 @@ methodology_summary: |
   title specificity, seniority, location, and outreach readiness, then reranks a
   shortlist with local lexical/structured agreement signals. Reasoning strings
   are generated from extracted candidate facts and rank-aware concerns. The
-  submitted reproduction command disables transformer model discovery so Stage 3
-  does not depend on network access or hidden local model caches.
+  submitted reproduction command uses only local CPU dependencies and does not
+  depend on network access or hidden local model caches.
 
 declarations:
   read_submission_spec: true

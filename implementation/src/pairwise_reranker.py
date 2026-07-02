@@ -83,7 +83,7 @@ class PairwisePreferenceReranker:
             blended = clamp(
                 0.65 * normalized_score
                 + 0.20 * self._prototype_component(candidate)
-                + 0.15 * self._cross_component(candidate),
+                + 0.15 * self._agreement_component(candidate),
                 0.0,
                 1.0,
             )
@@ -116,7 +116,7 @@ class PairwisePreferenceReranker:
             teacher = (
                 0.28 * normalized_stage_a
                 + 0.18 * candidate.semantic_score
-                + 0.14 * self._cross_component(candidate)
+                + 0.14 * self._agreement_component(candidate)
                 + 0.12 * self._prototype_component(candidate)
                 + 0.08 * candidate.shortlist_refinement_score
                 + 0.10 * retrieval_component
@@ -155,7 +155,7 @@ class PairwisePreferenceReranker:
                 teacher_score >= positive_cutoff
                 and support_signal >= 0.28
                 and features.risk_penalty <= 0.20
-                and max(self._prototype_component(candidate), self._cross_component(candidate)) >= 0.28
+                and max(self._prototype_component(candidate), self._agreement_component(candidate)) >= 0.28
             ):
                 positive_indices.append(idx)
                 continue
@@ -197,7 +197,7 @@ class PairwisePreferenceReranker:
         return [
             candidate.stage_a_score,
             candidate.semantic_score,
-            candidate.cross_encoder_score,
+            candidate.agreement_score,
             candidate.prototype_reranker_score,
             candidate.shortlist_refinement_score,
             features.hard_fit_score,
@@ -225,7 +225,7 @@ class PairwisePreferenceReranker:
             features.skill_inflation_penalty,
             features.generic_ranking_penalty,
             features.production_retrieval_score * max(features.title_specificity_score, 0.1),
-            self._cross_component(candidate) * max(self._prototype_component(candidate), 0.1),
+            self._agreement_component(candidate) * max(self._prototype_component(candidate), 0.1),
             candidate.semantic_score * max(features.production_retrieval_score, 0.1),
             features.required_cluster_depth_score * max(features.generic_engineering_score, 0.1),
         ]
@@ -287,6 +287,6 @@ class PairwisePreferenceReranker:
         scale = float(self.spec.weights.get("stage_b_prototype_scale", 1.0))
         return clamp(scale * candidate.prototype_reranker_score, 0.0, 1.0)
 
-    def _cross_component(self, candidate: ScoredCandidate) -> float:
-        scale = float(self.spec.weights.get("stage_b_cross_encoder_scale", 1.0))
-        return clamp(scale * candidate.cross_encoder_score, 0.0, 1.0)
+    def _agreement_component(self, candidate: ScoredCandidate) -> float:
+        scale = float(self.spec.weights.get("stage_b_agreement_scale", 1.0))
+        return clamp(scale * candidate.agreement_score, 0.0, 1.0)

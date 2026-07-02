@@ -26,7 +26,7 @@ class PipelineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.spec = parse_jd(str(ROOT / "job_description.md"), override={"source_notes": ["test"]})
-        cls.sample_candidates = json.loads((ROOT / "sample_candidates.json").read_text(encoding="utf-8"))
+        cls.sample_candidates = json.loads((ROOT / "docs" / "challenge" / "sample_candidates.json").read_text(encoding="utf-8"))
 
     def test_jd_parser_extracts_expected_intent(self) -> None:
         self.assertEqual(self.spec.seniority_range, (5.0, 9.0))
@@ -239,7 +239,7 @@ class PipelineTests(unittest.TestCase):
             features=features,
             stage_a_score=compute_stage_a_score(features, self.spec),
             semantic_score=0.55,
-            cross_encoder_score=0.55,
+            agreement_score=0.55,
             prototype_reranker_score=0.55,
             pairwise_reranker_score=0.55,
             feature_calibrator_score=0.55,
@@ -395,7 +395,7 @@ def _make_scored(candidate, spec, reference_date: dt.date) -> ScoredCandidate:
         features=features,
         stage_a_score=stage_a_score,
         semantic_score=0.0,
-        cross_encoder_score=0.0,
+        agreement_score=0.0,
         prototype_reranker_score=0.0,
         pairwise_reranker_score=0.0,
         feature_calibrator_score=0.0,

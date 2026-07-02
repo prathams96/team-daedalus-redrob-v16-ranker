@@ -105,7 +105,7 @@ class ScoredCandidate:
     features: FeatureVector
     stage_a_score: float
     semantic_score: float
-    cross_encoder_score: float
+    agreement_score: float
     prototype_reranker_score: float
     pairwise_reranker_score: float
     feature_calibrator_score: float

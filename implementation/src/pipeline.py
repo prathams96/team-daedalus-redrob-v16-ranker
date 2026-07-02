@@ -29,9 +29,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--out", required=True, help="Path to output CSV")
     parser.add_argument("--config", default="", help="Optional YAML or JSON override config")
     parser.add_argument("--shortlist-k", type=int, default=1000, help="Shortlist size for Stage B reranking")
-    parser.add_argument("--cross-encoder-top-k", type=int, default=100, help="Top-N shortlist slice for final cross-encoder reranking")
     parser.add_argument("--debug-topk", default="", help="Optional path to write shortlist debug JSON")
-    parser.add_argument("--model-cache-dir", default="", help="Optional local model cache directory")
     parser.add_argument(
         "--reference-date",
         default="2026-07-02",
@@ -64,8 +62,6 @@ def main() -> None:
         candidates=candidates,
         jd_text=Path(args.jd).read_text(encoding="utf-8"),
         spec=spec,
-        model_cache_dir=args.model_cache_dir or None,
-        cross_encoder_top_k=args.cross_encoder_top_k,
         disable_aux_rerankers=args.disable_aux_rerankers,
     )
     write_submission(args.out, sort_final_candidates(reranked)[:100])
@@ -100,7 +96,7 @@ def shortlist_candidates(
                 features=features,
                 stage_a_score=stage_a_score,
                 semantic_score=0.0,
-                cross_encoder_score=0.0,
+                agreement_score=0.0,
                 prototype_reranker_score=0.0,
                 pairwise_reranker_score=0.0,
                 feature_calibrator_score=0.0,
@@ -124,11 +120,9 @@ def rerank_shortlist(
     candidates: list[ScoredCandidate],
     jd_text: str,
     spec: RoleSpec,
-    model_cache_dir: str | None,
-    cross_encoder_top_k: int,
     disable_aux_rerankers: bool = False,
 ) -> list[ScoredCandidate]:
-    reranker = HybridSemanticReranker(spec, model_cache_dir=model_cache_dir)
+    reranker = HybridSemanticReranker(spec)
     semantic_scores = reranker.score(jd_text, candidates)
     stage_a_values = [candidate.stage_a_score for candidate in candidates]
     stage_a_min = min(stage_a_values) if stage_a_values else 0.0
@@ -151,13 +145,10 @@ def rerank_shortlist(
         ) / prelim_weight_sum
 
     prelim_sorted = sorted(candidates, key=lambda row: (-round(row.final_score, 8), row.candidate_id))
-    top_cross_candidates = prelim_sorted[: min(cross_encoder_top_k, len(prelim_sorted))]
-    cross_scores = reranker.cross_encoder_scores(jd_text, top_cross_candidates)
-    cross_score_by_id = {candidate.candidate_id: score for candidate, score in zip(top_cross_candidates, cross_scores)}
-    cross_scale = float(weights.get("stage_b_cross_encoder_scale", 1.0))
+    agreement_scale = float(weights.get("stage_b_agreement_scale", 1.0))
 
     for candidate in prelim_sorted:
-        candidate.cross_encoder_score = cross_score_by_id.get(candidate.candidate_id, candidate.semantic_score)
+        candidate.agreement_score = candidate.semantic_score
 
     prototype_scale = float(weights.get("stage_b_prototype_scale", 1.0))
     if disable_aux_rerankers:
@@ -207,12 +198,12 @@ def rerank_shortlist(
             normalized_stage_a=normalized_stage_a,
             semantic_score=candidate.semantic_score,
             shortlist_refinement_score=candidate.shortlist_refinement_score,
-            cross_encoder_score=candidate.cross_encoder_score,
+            agreement_score=candidate.agreement_score,
             prototype_reranker_score=candidate.prototype_reranker_score,
             pairwise_reranker_score=candidate.pairwise_reranker_score,
             feature_calibrator_score=candidate.feature_calibrator_score,
             auxiliary_gate_score=candidate.auxiliary_gate_score,
-            cross_scale=cross_scale,
+            agreement_scale=agreement_scale,
             prototype_scale=prototype_scale,
             pairwise_scale=pairwise_scale,
             feature_calibrator_scale=feature_calibrator_scale,
@@ -226,12 +217,12 @@ def _normalized_stage_b_score(
     normalized_stage_a: float,
     semantic_score: float,
     shortlist_refinement_score: float,
-    cross_encoder_score: float,
+    agreement_score: float,
     prototype_reranker_score: float,
     pairwise_reranker_score: float,
     feature_calibrator_score: float,
     auxiliary_gate_score: float,
-    cross_scale: float,
+    agreement_scale: float,
     prototype_scale: float,
     pairwise_scale: float,
     feature_calibrator_scale: float,
@@ -241,7 +232,7 @@ def _normalized_stage_b_score(
         (float(weights["stage_b_stage_a"]), normalized_stage_a),
         (float(weights["stage_b_semantic"]), semantic_score),
         (float(weights["stage_b_refinement"]), shortlist_refinement_score),
-        (auxiliary_gate_score * float(weights.get("stage_b_cross_encoder", 0.0)) * cross_scale, cross_encoder_score),
+        (auxiliary_gate_score * float(weights.get("stage_b_agreement", 0.0)) * agreement_scale, agreement_score),
         (
             auxiliary_gate_score * float(weights.get("stage_b_prototype_reranker", 0.0)) * prototype_scale,
             prototype_reranker_score,
@@ -269,7 +260,7 @@ def dump_debug_topk(path: str, candidates: list[ScoredCandidate]) -> None:
                 "candidate_id": candidate.candidate_id,
                 "stage_a_score": round(float(candidate.stage_a_score), 6),
                 "semantic_score": round(float(candidate.semantic_score), 6),
-                "cross_encoder_score": round(float(candidate.cross_encoder_score), 6),
+                "agreement_score": round(float(candidate.agreement_score), 6),
                 "prototype_reranker_score": round(float(candidate.prototype_reranker_score), 6),
                 "pairwise_reranker_score": round(float(candidate.pairwise_reranker_score), 6),
                 "feature_calibrator_score": round(float(candidate.feature_calibrator_score), 6),
@@ -344,7 +335,7 @@ def _build_auxiliary_profiles(
     profiles = {candidate.candidate_id: {} for candidate in candidates}
     score_keys = {
         "semantic_rank": "semantic_score",
-        "cross_rank": "cross_encoder_score",
+        "agreement_rank": "agreement_score",
     }
     if include_aux_rerankers:
         score_keys.update(
