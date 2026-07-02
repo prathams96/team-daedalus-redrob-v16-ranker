@@ -50,6 +50,10 @@ docker build -f sandbox/Dockerfile -t redrob-ranker-sandbox .
 docker run --rm redrob-ranker-sandbox
 ```
 
+## Colab Sandbox
+
+A Google Colab-ready notebook is included at [colab/redrob_ranker_colab_sandbox.ipynb](colab/redrob_ranker_colab_sandbox.ipynb). It clones this public repo directly, installs the minimal CPU-only dependencies, runs the small-sample sandbox, validates the CSV, and downloads the output. No zip upload is required.
+
 The Docker recipe is the public sandbox/demo path for this repository. The public metadata file uses privacy-safe contact placeholders; provide the real contact details directly in the Redrob portal.
 
  
